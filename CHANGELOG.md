@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-06 (Fork) — scientific style, line+symbol trend, font, transparency, and dual-axis upgrade
+
+Fork upgrades on `laidog000-prog/editaplot` (built on upstream `hang-jin/editaplot`), verified with full automated CI checks (`2,044` unit tests) and live Origin 2026b SR2 runs:
+
+- **Trend `line_symbol` mode and per-series styling**: Added `plot_mode="line_symbol"` on `trend` alongside documented LabTalk line styles (`-d`), symbol kinds (`-k`), and symbol fill modes (`-kf`), while keeping default template `plan_digest` hashes unchanged.
+- **Unlocked `trend` palettes and multi-stop foreground interpolation**: Allowed all 10 registered scientific palettes on `trend` (relaxing the 5-color cap when redundant line/symbol encodings are active), fixed `series_palette_colors` to interpolate across foreground stops without mixing background colors, and added explicit `series_colors` overrides with readback verification.
+- **Full `font_family` support for spaced fonts**: Added `labtalk_font_expr()` and `origin_font_code()` across renderers and XPS runners so spaced font names like `Times New Roman` bind cleanly in LabTalk, preview figures, and embedded-font PDFs.
+- **Unified `--visual-style-json`, RGBA transparency, and SVG export**: Added `scientific_visual_style.py` supporting `box_aspect`, font scaling, tick directions (`in`/`out`/`both`/`none`), `top_ticks`/`right_ticks`, `category_label_rotation_deg`, multi-column/inside legends, RGBA transparent PNG/TIF background export (`transparent_background`), and optional `result.svg` (`export_svg`) across scientific templates and XPS.
+- **Dual Y-axis grouped bar + line route**: Extended `bar` with `plot_mode="dual_axis_bar_line"`, `series_right`, `--y2-title`, `twinx()` preview alignment, and per-curve `-ay` readback verification (`1` left / `2` right).
+- **Display-only legend labels and column exclusions**: Added `--legend-labels-json` (whitelisted Origin sub/superscripts without modifying source CSVs) and `--exclude-columns` / partial `--mapping-json` (`ignored_columns`, partial `assignments`) to `understand` and `plan`.
+- **Release policy budget**: Updated `max_total_bytes` in `release/public-release-policy.json` from `12582912` to `13631488` (13 MiB) to cover the new upgrade module and regression tests while preserving all strict release checks.
+
 ## 2026-10-25 — clearer homepage and measured heatmap row labels
 
 - Reorganize the Chinese-first README and English mirror around real Origin examples, three

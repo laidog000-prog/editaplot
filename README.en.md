@@ -20,6 +20,16 @@ EditaPlot is a **Codex Skill, not a standalone plotting application**. You can c
 
 **Requirements: a physical Windows 10/11 x64 computer, Codex, and local Origin/OriginPro.** You do not need to open Origin first. macOS, Linux, WSL, and virtual machines are currently unsupported.
 
+> **Fork Enhancements (based on [`hang-jin/editaplot`](https://github.com/hang-jin/editaplot))**: This fork (`laidog000-prog/editaplot`) preserves the Apache-2.0 license, upstream attribution, and all 45 verified public routes while adding six scientific-plotting upgrades:
+> - **`trend` line+symbol & per-series styling**: `plot_mode="line_symbol"`, explicit LabTalk line styles (`solid`/`dash`/`dot`/`dash_dot`, etc.), symbol kinds (`square`, `circle`, `triangle_*`, `diamond`, `hexagon`, `star`, `pentagon`), and symbol interior fill modes.
+> - **Unlocked `trend` palettes & `series_colors`**: Enables all 10 registered scientific palettes on `trend`, interpolates multi-stop foreground colors without diluting into background tones, and supports explicit `#RRGGBB` `series_colors` overrides.
+> - **Spaced font names (`Times New Roman`)**: Full LabTalk quoting, Origin font-code readback, and embedded TrueType PDF verification across renderers and XPS runners.
+> - **Unified `--visual-style-json`, transparent exports & SVG**: Supports `box_aspect`, font sizing, 4-bit tick direction (`in`/`out`/`both`/`none`), top/right ticks, multi-column/inside legends, RGBA transparent PNG/TIF (`transparent_background`), and optional `result.svg` (`export_svg`) across scientific templates and XPS.
+> - **Dual-axis grouped bar + line (`bar` `dual_axis_bar_line`)**: Adds `series_right` and `--y2-title` with independent left/right Y-axis readback verification.
+> - **Display labels & column exclusions**: Adds `--legend-labels-json` (display-only, whitelisted Origin sub/superscripts, immutable CSVs) and `--exclude-columns` / partial `--mapping-json`.
+>
+> All upgrades pass the full automated test suite and live Origin 2026b SR2 verification; see [CHANGELOG.md](CHANGELOG.md) for details.
+
 ## See the results
 
 <table>
@@ -61,14 +71,14 @@ You do not need to learn Git first. Copy this into Codex:
 
 ~~~text
 Please install EditaPlot from the latest main branch:
-Repository: https://github.com/hang-jin/editaplot
+Repository: https://github.com/laidog000-prog/editaplot
 Keep the complete repository, including runtime, and run its root editaplot.cmd setup and doctor.
 Reuse a compatible 64-bit Python 3.11/3.12 when available; ask before installing Python.
 Do not install or modify Origin, change the registry/DCOM, request administrator rights, or use mouse control.
 Report whether the environment is ready, then ask me for the dataset.
 ~~~
 
-Alternatively, [download the complete ZIP](https://github.com/hang-jin/editaplot/archive/refs/heads/main.zip), extract it, and let Codex install from that folder.
+Alternatively, [download the complete ZIP](https://github.com/laidog000-prog/editaplot/archive/refs/heads/main.zip), extract it, and let Codex install from that folder.
 
 **Do not copy only <code>skill/editaplot</code>**. It needs the bundled drawing engine.
 
@@ -76,7 +86,7 @@ Alternatively, [download the complete ZIP](https://github.com/hang-jin/editaplot
 <summary>I use Git; show me the installation commands</summary>
 
 ~~~powershell
-git clone https://github.com/hang-jin/editaplot.git
+git clone https://github.com/laidog000-prog/editaplot.git
 Set-Location editaplot
 .\editaplot.cmd setup
 .\editaplot.cmd doctor

@@ -18,6 +18,16 @@
 
 **使用前提：Windows 10/11 x64 实体电脑 + Codex + 本机 Origin/OriginPro。** 日常使用不需要提前打开 Origin；Mac、Linux、WSL 和虚拟机暂不支持。
 
+> **Fork 增强版说明（基于 [`hang-jin/editaplot`](https://github.com/hang-jin/editaplot)）**：本仓库为 `laidog000-prog/editaplot` 维护的增强 Fork（保留 Apache-2.0 协议与原作者署名），在原版全部 45 条公开路线基础上新增了 6 项通用科研绘图增强能力：
+> - **`trend` 点线与线型/点型控制**：支持 `plot_mode="line_symbol"`、线型（`solid`/`dash`/`dot`/`dash_dot` 等）、点型（`square`/`circle`/`triangle_*`/`diamond`/`hexagon`/`star`/`pentagon`）与符号填充控制。
+> - **调色板解锁与多停点插值**：`trend` 全面支持全部 10 套已注册科研色盘，多系列时按全部前景主色分段插值，并支持通过 `series_colors` 按列名/显示名指定 `#RRGGBB`。
+> - **含空格字体与 PDF 真嵌入**：全链路支持 `Times New Roman` 等含空格字体名并校验 PDF 字体嵌入。
+> - **通用 `--visual-style-json`、透明导出与 SVG**：支持画幅长宽比（`box_aspect`）、字号与刻度朝向、多列图例（含框内自适应留白）、RGBA 透明 PNG/TIF 背景（`transparent_background`）及可选 `result.svg` 导出（`export_svg`，同步支持 XPS）。
+> - **双 Y 轴分组柱+折线（`bar` `dual_axis_bar_line`）**：支持 `series_right` 右轴折线与 `--y2-title`，左柱右线同图层反读校验。
+> - **显示别名与列过滤**：新增 `--legend-labels-json`（支持安全白名单上下标、不改原 CSV）及 `--exclude-columns` / 局部 `--mapping-json`。
+>
+> 以上能力已通过全量单测与本机 Origin 2026b SR2 实机联调；细节见 [CHANGELOG.md](CHANGELOG.md)。
+
 ## 先看看能画什么
 
 <table>
@@ -59,20 +69,20 @@
 
 ~~~text
 请帮我安装最新 main 版 EditaPlot：
-仓库：https://github.com/hang-jin/editaplot
+仓库：https://github.com/laidog000-prog/editaplot
 请下载并保留完整仓库（包括 runtime），运行根目录 editaplot.cmd setup 和 doctor。
 优先复用已有的 64 位 Python 3.11/3.12；需要安装 Python 时先问我。
 不要安装或修改 Origin，不要修改注册表、DCOM，也不要申请管理员权限或控制鼠标。
 完成后用中文告诉我环境是否就绪，再让我提供数据。
 ~~~
 
-也可以[下载完整 ZIP](https://github.com/hang-jin/editaplot/archive/refs/heads/main.zip)，完整解压后让 Codex 在该文件夹里安装。**不要只复制 <code>skill/editaplot</code> 子目录**，它需要仓库中的绘图引擎。
+也可以[下载完整 ZIP](https://github.com/laidog000-prog/editaplot/archive/refs/heads/main.zip)，完整解压后让 Codex 在该文件夹里安装。**不要只复制 <code>skill/editaplot</code> 子目录**，它需要仓库中的绘图引擎。
 
 <details>
 <summary>我会用 Git，直接给我安装命令</summary>
 
 ~~~powershell
-git clone https://github.com/hang-jin/editaplot.git
+git clone https://github.com/laidog000-prog/editaplot.git
 Set-Location editaplot
 .\editaplot.cmd setup
 .\editaplot.cmd doctor
