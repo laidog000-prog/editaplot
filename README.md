@@ -115,7 +115,7 @@ Set-Location editaplot-flex
 请检查数据映射、坐标轴、字体和导出后的视觉效果，最后简要告诉我输出位置与检查结果。
 ~~~
 
-我会让 Skill 先完成本机绘图检查，再处理正式数据；不会补造原文件没有的测量值、分峰或误差。
+EditaPlot 会让 Skill 先完成本机绘图检查，再处理正式数据；不会补造原文件没有的测量值、分峰或误差。
 
 正式结果默认集中保存在原始数据旁的新文件夹中：
 
@@ -127,6 +127,7 @@ Set-Location editaplot-flex
   result.png
   result.pdf
   result.tif
+  result.svg   # 可选：开启 export_svg 时导出
   ……反读与验证报告
 ~~~
 
@@ -141,7 +142,7 @@ Set-Location editaplot-flex
 
 </details>
 
-## 三种常用提问，直接复制
+## 四种常用提问，直接复制
 
 ### 不确定该画什么
 
@@ -165,17 +166,25 @@ Set-Location editaplot-flex
 不要复制参考图的数据、结论、样品名或水印。
 ~~~
 
+### 用 `editaplot-flex` 精确控制点线、字体、透明导出或双 Y 轴
+
+~~~text
+请用 $editaplot 画多系列点线图（line_symbol），使用 navy_ember 配色、Times New Roman 字体、
+画幅比例 1.242、框内 2 列无框图例，并开启透明背景与 SVG 导出；忽略校验列。
+先列出列归类和样式方案，等我确认后再调用 Origin 绘制。
+~~~
+
 ## 按你的数据选择模板
 
-我目前维护 **45 条公开绘图路线**。同一路线可适配不同系列数、列名或已支持的显示模式，不需要为每种材料重新做一个模板。先看格式，再把自己的数据交给 Codex。
+本仓库保留原版 **45 条公开绘图路线**，并在 `editaplot-flex` 中进一步放开样式、配色、字体与双轴混排限制。同一路线可适配不同系列数、列名或已支持的显示模式，不需要为每种材料重新做一个模板。先看格式，再把自己的数据交给 Codex。
 
 | 你的数据 | 常见表达 | 格式与示例 |
 |---|---|---|
 | 材料、光谱与电化学 | XPS、XRD/GSAS、PL/TRPL、UV–Vis/Tauc、FTIR、NMR、DSC、XAS、EIS、CV、LSV | [XPS 表格](runtime/templates/xps/data_template.csv) · [XRD 精修](runtime/templates/xrd/example_gsas_publication.csv) |
-| 分组观测、误差与组成 | 柱/条形、原始点、箱线、小提琴、Raincloud、堆叠、百分比组成、森林图 | [分组箱线](runtime/templates/grouped_box/data_template.csv) · [带误差柱图](runtime/templates/bar/data_template.csv) |
+| 分组观测、误差与组成 | 柱/条形、双 Y 轴分组柱+折线（`dual_axis_bar_line`）、原始点、箱线、小提琴、Raincloud、堆叠、百分比组成、森林图 | [分组箱线](runtime/templates/grouped_box/data_template.csv) · [带误差柱图](runtime/templates/bar/data_template.csv) |
 | 医学与模型评估 | ROC、PR、校准、DCA、混淆矩阵、Bland–Altman、配对轨迹、预计算 SHAP | [分栏 SHAP 表格](runtime/templates/shap_dashboard/data_template.csv) · [图库](docs/gallery.md) |
 | 荧光、EEG 与研究信号 | G–S 相量、共幅度多通道轨迹、时频矩阵、事件栅格 | [数据合同与用法](docs/research_signals.md) |
-| 关系、流向与三维 | 散点、气泡、趋势、雷达、桑基、环形有向网络、具有真实第三轴的三维曲线 | [真实案例与数据](docs/gallery.md) |
+| 关系、流向与三维 | 散点、气泡、趋势（折线 / `line_symbol` 点线）、雷达、桑基、环形有向网络、具有真实第三轴的三维曲线 | [真实案例与数据](docs/gallery.md) |
 | 分类矩阵 | 热力图与高密度矩阵；保留源值和顺序 | [输入格式](runtime/templates/heatmap/data_template.csv) |
 
 XPS、GSAS、SHAP、寿命或带隙等有专门的科学边界。绘图层不会擅自做拟合、找峰、训练模型、重建影像或计算原始 EEG 的频谱；需要上游结果时会先说明。具体能力以对应模板和本机检查为准。
@@ -184,7 +193,7 @@ XPS、GSAS、SHAP、寿命或带隙等有专门的科学边界。绘图层不会
 
 可以选择**模板默认、参考图建议、精确自定义**三种方式。你的明确选择优先；参考图只提供可采用的图形语法与风格，不复制它的数据、结论、样品名或水印。
 
-例如在 XPS 中说：“Raw 用 <code>#173F5F</code>、线宽 <code>2.4 pt</code>、填充透明度 <code>38%</code>、画幅 <code>18 × 18 cm</code>，隐藏图例。”不同模板支持的调整项不同；Codex 会逐项说明采用、保留默认或拒绝，不把不支持的参数装成已经生效。
+在 `editaplot-flex` 中，可校验样式定制（`--visual-style-json`）已从 XPS 扩展到全部通用科研模板：除指定系列颜色、线宽、填充透明度、画幅比例和图例显示/无框/位置外，还支持 `Times New Roman` 等含空格字体、`box_aspect`、多列图例、刻度朝向与隐藏上/右刻度、RGBA 透明导出（`transparent_background`）及可选 `result.svg`（`export_svg`）。例如在 XPS 中说：“Raw 用 <code>#173F5F</code>、线宽 <code>2.4 pt</code>、填充透明度 <code>38%</code>、画幅 <code>18 × 18 cm</code>，隐藏图例”，或对趋势图要求点线模式与透明背景；Codex 会逐项说明采用、保留默认或拒绝，不把不支持的参数装成已经生效。
 
 [查看中文配色卡](docs/palette-guide.md) · [参考图与精确样式规则](skill/editaplot/references/reference-figures.md)
 
@@ -195,7 +204,7 @@ XPS、GSAS、SHAP、寿命或带隙等有专门的科学边界。绘图层不会
 | 系统 | Windows 10/11 x64 实体电脑；Mac、Linux、WSL、Wine/CrossOver、Parallels 和其他虚拟机暂不支持 |
 | Python | 64 位 CPython 3.11 / 3.12；优先 3.12，安装器自动发现兼容版本 |
 | Origin | 2021–2026b 是兼容目标；不是全部版本、全部模板组合都已验证 |
-| 当前实机基线 | Python 3.12.14 + Pillow 13.0.0 + Origin 2024b（10.15.132），已完成 6 个代表案例回归；其他环境需先过 smoke 与模板能力检查 |
+| 实机基线 | 上游基线：Python 3.12.14 + Pillow 13.0.0 + Origin 2024b（10.15.132）6 案例回归；Fork 新增 6 项升级：已在本机 Python 3.12 + Origin 2026b SR2（10.35.0243）完成端到端实测与全量 2,044 项单测；其他环境仍需先过 smoke 与模板能力检查 |
 | 安装内容 | 完整仓库与项目隔离依赖；不捆绑、安装或修改 Origin |
 
 **权限只给本次任务需要的范围**：读取仓库和选定数据；写入项目、当前用户的 <code>$HOME\.codex\skills\editaplot</code> 及数据所在文件夹；运行本地命令与专用 Origin 实例。下载和更新依赖时需要联网。
@@ -211,7 +220,7 @@ XPS、GSAS、SHAP、寿命或带隙等有专门的科学边界。绘图层不会
 
 </details>
 
-**涉及隐私的数据先去标识化**，包括参考图里残留的姓名、编号等文字；我不承诺自动发现 PHI 或其他全部敏感信息。本地绘图程序不会主动把你的数据上传到网络，但交给 Codex 的文件仍受当前账号、组织和数据保留政策约束。详见[隐私说明](PRIVACY.md)。
+**涉及隐私的数据先去标识化**，包括参考图里残留的姓名、编号等文字；EditaPlot 不承诺自动发现 PHI 或其他全部敏感信息。本地绘图程序不会主动把你的数据上传到网络，但交给 Codex 的文件仍受当前账号、组织和数据保留政策约束。详见[隐私说明](PRIVACY.md)。
 
 <details>
 <summary>常见疑问：卡住、排队、参考图没完全照着画？</summary>
@@ -234,9 +243,9 @@ XPS、GSAS、SHAP、寿命或带隙等有专门的科学边界。绘图层不会
 | 查 Origin 版本适配边界 | [2021–2026b 兼容说明](docs/origin-2021-2026-compatibility.md) |
 | 了解源码、依赖与公开范围 | [发布边界](docs/release-boundaries.md) · [依赖清单](docs/dependency-inventory.md) |
 
-## Star 趋势
+## 上游 Star 趋势（原仓库）
 
-如果它帮你省下了调图时间，欢迎点个 Star，让更多有需要的人找到它。我只按日记录仓库 Star 总数，**不保存或展示用户名单、账号 ID 或个人加星时间**。
+如果 EditaPlot 帮你省下了调图时间，欢迎前往上游原仓库 [`hang-jin/editaplot`](https://github.com/hang-jin/editaplot) 点个 Star 支持原作者。原仓库仅按日记录仓库 Star 总数，**不保存或展示用户名单、账号 ID 或个人加星时间**。
 
 <div align="center">
   <a href="https://github.com/hang-jin/editaplot"><img src="https://raw.githubusercontent.com/hang-jin/editaplot/metrics/assets/star-trend/stars.svg" width="760" alt="EditaPlot GitHub Star 总数趋势"></a>
@@ -244,7 +253,7 @@ XPS、GSAS、SHAP、寿命或带隙等有专门的科学边界。绘图层不会
 
 ## 开源、贡献与支持
 
-我以 [Apache License 2.0](LICENSE) 开源并独立维护 EditaPlot。项目与 OriginLab Corporation 没有隶属、赞助或背书关系，相关名称仅说明兼容性。
+上游原项目由 [`hang-jin`](https://github.com/hang-jin) 以 [Apache License 2.0](LICENSE) 开源并独立维护；本 Fork（[`laidog000-prog/editaplot-flex`](https://github.com/laidog000-prog/editaplot-flex)）同样在 Apache License 2.0 下发布，并保留全部原版权与署名声明。项目与 OriginLab Corporation 没有隶属、赞助或背书关系，相关名称仅说明兼容性。
 
 欢迎提供可公开的最小示例和清楚的复现步骤；请勿在 Issue 放病历、私有数据、凭据或完整私人路径。
 
@@ -252,12 +261,14 @@ XPS、GSAS、SHAP、寿命或带隙等有专门的科学边界。绘图层不会
 
 ## 请我喝杯咖啡 ☕
 
-如果 EditaPlot 对你有用，可以随意请我喝杯咖啡。一毛、两毛或几块钱，对我来说都是鼓励，也支持我继续维护模板和教程。
+> **归属说明**：本节及下方赞赏码保留自上游原仓库，收款方为原作者 [`hang-jin`](https://github.com/hang-jin)（非本 Fork 维护者）。
+
+如果 EditaPlot 对你有用，可以随意请原作者喝杯咖啡。一毛、两毛或几块钱，都是对上游作者的鼓励，也支持其继续维护模板和教程。
 
 赞赏完全自愿，不会解锁任何额外功能，不改变问题处理顺序或 Apache-2.0 权利。不赞赏也没关系，分享项目和一条有用的反馈同样帮得上忙。
 
 <details>
-<summary>微信赞赏码</summary>
+<summary>微信赞赏码（原作者）</summary>
 
 <p align="center"><a href="assets/support/wechat-tip.png"><img src="assets/support/wechat-tip.png" width="280" alt="作者提供的微信赞赏码"></a></p>
 

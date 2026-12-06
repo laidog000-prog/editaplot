@@ -2,11 +2,11 @@
 
 ## 先跑通第一张图
 
-第一次用，我建议只记住三步：**下载完整仓库 → 让 Codex 安装和检查 → 附上表格，确认后绘图**。
+第一次用，建议只记住三步：**下载完整仓库 → 让 Codex 安装和检查 → 附上表格，确认后绘图**。
 不用先学 Git，也不用自己逐条输入绘图命令。把下面这段话交给 Codex：
 
 ```text
-请从 https://github.com/hang-jin/editaplot 的最新 main 下载并保留完整仓库（含 runtime），
+请从 https://github.com/laidog000-prog/editaplot-flex 的最新 main 下载并保留完整仓库（含 runtime），
 运行 editaplot.cmd setup 和 doctor。需要安装 Python 时先征得我的同意，不要安装或修改 Origin。
 环境检查通过后，请用 $editaplot 只读理解我提供的表格，推荐图形并让我确认，再调用 Origin 绘图。
 请把可编辑 OPJU、PNG、PDF、TIF 和检查结果保存在原始数据旁的新文件夹中。
@@ -19,11 +19,11 @@
 
 前提：Windows 10/11 x64 实体电脑、64 位 CPython 3.11 或 3.12（新安装推荐 3.12），以及本机已安装
 Origin/OriginPro 2021–2026b 范围内的版本。当前 CPython 3.12.14 + Pillow 13.0.0 + Origin 2024b
-（10.15.132）已通过 smoke、6 个代表性案例及独立工程重开检查，不代表全部路线或全部版本逐一实测；
+（10.15.132）已通过 smoke、6 个代表性案例及独立工程重开检查（`editaplot-flex` Fork 升级另在 Python 3.12 + Origin 2026b SR2 完成端到端实测），不代表全部路线或全部版本逐一实测；
 Python 3.11 尚无实机声明，旧 3.10 记录保留为历史证据。其他环境仍须经过本机能力检查。Origin 2020b 及更早版本、
 macOS、Linux、WSL、Wine/CrossOver、Parallels 与其他虚拟机不支持。
 
-我当前公开了 45 条 Origin 绘图路线，资产清单保留 54 张实机导出的 PNG，其中
+本仓库公开了 45 条 Origin 绘图路线，资产清单保留 54 张实机导出的 PNG，其中
 45 张用于页面展示，每个模板只选一张代表图。其余 9 张配色或模式案例的图片、样例数据和绘图功能
 仍然保留；例如 SHAP 三套配色、稳态 PL 和 PR 曲线都可以照常选择。三维双密度路线只接受用户上游提供的两条密度曲线和每组一个
 Z=0 基线焦点，不会自动运行 KDE、找峰或求交点。热力图页面只展示真实 Origin 生成的 30×30 高密度案例；小矩阵和
@@ -38,7 +38,7 @@ Z=0 基线焦点，不会自动运行 KDE、找峰或求交点。热力图页面
 
 不要只复制 `skill/editaplot`，那样没有绘图 runtime。会 Git 的用户可以 `git clone`；不会 Git
 或没有 GitHub 账号的用户可以下载 Source ZIP 并完整解压。完整步骤见[安装指南](installation.md)。
-我让启动器先复用已有的 64 位 CPython 3.11/3.12；若完全没有兼容 Python，Codex 必须先向你
+启动器会先复用已有的 64 位 CPython 3.11/3.12；若完全没有兼容 Python，Codex 必须先向你
 说明这是系统级变更并征得明确同意，才可通过官方 winget 以用户范围安装 Python 3.12。
 EditaPlot 永不自动安装 Origin。
 
@@ -79,7 +79,7 @@ Codex 账号、组织和数据保留策略约束。医学数据或参考图必�
 .\editaplot.cmd start "$HOME\Documents\my-data.csv"
 ```
 
-## 我会让 Skill 替新手处理什么
+## Skill 会替新手处理什么
 
 1. 只读检查平台、兼容 Python、项目级依赖和本机 Origin 注册；缺 Python 时先征得明确同意。
 2. 只读识别列名、列数、单位、数据类型、缺失值和可能的科研语义。
@@ -87,9 +87,9 @@ Codex 账号、组织和数据保留策略约束。医学数据或参考图必�
 4. 把每列归入“主要绘图、可见辅助、仅作支持/验证、保留不画、仍不确定”，并列出图形元素。
 5. 请你确认科学目的和元素清单；只在列角色、误差、归一化、排序、双轴等含义不明确时追加问题。
 6. 冻结不改源数据的绘图计划；真实 smoke 自动启动专用 Origin 实例，连接和能力通过后再绘制。
-7. 导出 OPJU、PNG、PDF、TIF，并检查源 hash、轴、字体、图层、对象反读和人工视觉效果。
+7. 导出 OPJU、PNG、PDF、TIF（开启 `export_svg` 时另含 `result.svg`），并检查源 hash、轴、字体、图层、对象反读和人工视觉效果。
 
-你不需要看到一串 `inspect → recommend → understand → plan` 的工程术语。我让 Codex 把它们
+你不需要看到一串 `inspect → recommend → understand → plan` 的工程术语。Codex 会把它们
 放在后台，对你只说清楚：“识别到了什么、哪些要画、哪些不画、建议怎么画、还有哪一点需要你决定”。
 
 ## 预计算 SHAP 数据
@@ -98,15 +98,15 @@ Codex 账号、组织和数据保留策略约束。医学数据或参考图必�
 `Feature`、`SHAP value`、`Feature value`。还可以提供 `Sample ID`、`Feature Order`、
 `Mean absolute SHAP`、`Feature Group` 和 `Group contribution (%)`。中文等价列名也会参与识别。
 
-我会根据实际列自动选择：仅蜂群、蜂群加顶部 Mean |SHAP|，或再加入分组贡献的复合图。
-如果表中没有 Mean |SHAP| 或分组占比，但你希望显示它们，我会先列出从已提供 SHAP 值计算的
+EditaPlot 会根据实际列自动选择：仅蜂群、蜂群加顶部 Mean |SHAP|，或再加入分组贡献的复合图。
+如果表中没有 Mean |SHAP| 或分组占比，但你希望显示它们，Skill 会先列出从已提供 SHAP 值计算的
 公式和数据来源，等你明确批准派生项后才继续。Feature value 的组内颜色归一化和确定性蜂群偏移
 也会在理解清单中说明。源文件始终只读，可先照着
 [`medical_shap_summary.csv`](../examples/gallery/medical_shap_summary.csv) 准备数据。
 
 ## GSAS / GSAS-II XRD 精修数据
 
-对 Powder CSV 或 Publication CSV，我会让 Skill 区分：
+对 Powder CSV 或 Publication CSV，Skill 会区分：
 
 - 要画：2θ、Observed、Calculated，以及文件实际提供的 Background、Difference 和明确 Phase 刻线；
 - 只作辅助或保留：`weight`、`Q`、`Used`、`diff/sigma`、`Axis-limits` 等控制列；
@@ -133,19 +133,21 @@ Publication CSV 的 `Diff` 若已含显示位置，会按源值直接绘制，�
 列突然出现在图中；当前模板不能可靠表达的关键元素会明确停止，而不是悄悄近似。对于 XPS，
 外观选择也不能修改原始数据、列用途、结合能轴方向、峰组分身份或经过验证的单区域渐变填充路线。
 
-### XPS 精确样式的最短用法
+### XPS 与通用科研模板精确样式的最短用法
 
-我建议你先说：“这次选精确自定义；Raw 用 `#173F5F`、Envelope 用 `#C94C4C`，线宽
-`2.4 pt`、填充透明度 `38%`、画幅 `18 × 18 cm`，隐藏无框图例。”确认后，我会生成一个
+可以先这样说：“这次选精确自定义；Raw 用 `#173F5F`、Envelope 用 `#C94C4C`，线宽
+`2.4 pt`、填充透明度 `38%`、画幅 `18 × 18 cm`，隐藏无框图例。”确认后，Skill 会生成一个
 小型 JSON，并在计划命令中加入 `--visual-style-json xps-visual-style.json`：
 
 ```json
 {"series_colors":{"raw":"#173F5F","envelope":"#C94C4C"},"line_width_pt":2.4,"fill_transparency_percent":38,"page_size_cm":{"width":18,"height":18},"legend_visible":false,"legend_position":"none","legend_frame":false}
 ```
 
-精确值优先于参考图；字段名错误、系列不存在或数值越界时，我会停止并请你修正。参考图提供的
+在 **`editaplot-flex`** 中，通用科研模板（如 `trend`、`bar` 等）同样支持 `--visual-style-json`（如 `font_family: "Times New Roman"`、`box_aspect`、`tick_direction`、`legend_columns`、`transparent_background`、`export_svg`），以及 `--exclude-columns`、`--y2-title`、`--legend-labels-json` 与 `bar` 双 Y 轴 `dual_axis_bar_line`。
+
+精确值优先于参考图；字段名错误、系列不存在或数值越界时，会停止并请你修正。参考图提供的
 近似建议则会逐项标明采用、保留模板默认或拒绝。无论选择哪种样式，科学语义合同都不会改变。
-如果选择 `outside_right`，我会为 24 pt 图例预留 8 cm 的物理栏位；请同时选择足够宽的画幅。
+如果选择 `outside_right`，程序会为 24 pt 图例预留 8 cm 的物理栏位；请同时选择足够宽的画幅。
 画幅与图例放不下时会明确停止，不会缩小字号、裁切图例或把它压到数据曲线上。
 
 ## 需要正式绘图时
@@ -164,7 +166,7 @@ Origin 命令发起一次受限审批；只有这条精确申请获批后，它�
 由你在提示时确认，也可由已经配置的自动审查评估，但审批不保证通过。被策略拒绝时应停止并解释，
 不能改用管理员权限、DCOM/注册表修改或外部 PowerShell 旁路。
 
-我把 `origin-smoke` 放在 render 前面，是为了先用 EditaPlot 自有的隔离 Origin 实例完成
+`origin-smoke` 放在 render 前面，是为了先用 EditaPlot 自有的隔离 Origin 实例完成
 最小建图和导出闭环，而不是把 Doctor 的只读发现当成已经连接成功。
 
 环境已经配好且必要确认已经完成时，完整本地流程在 4–5 分钟内完成可视为合理；若没有等待你的
@@ -192,6 +194,6 @@ EditaPlot 或第三方程序，因此看到等待提示时不要重复提交同�
 ```
 
 原始文件始终只读。缺少的数据列不会被补造；helper columns 只能存在于内存或可编辑 Origin 工作簿。
-普通 render 不指定 `--output-dir`。我会让 EditaPlot 在源 CSV、TXT、XLS 或 XLSX 所在目录中，
+普通 render 不指定 `--output-dir`。EditaPlot 会在源 CSV、TXT、XLS 或 XLSX 所在目录中，
 新建与原文件同级的 `<source_stem>_EditaPlot_<timestamp>` 文件夹，把 RenderPlan、OPJU、
-PNG、PDF、TIF、对象反读和验证文件全部放在里面。
+PNG、PDF、TIF（开启 `export_svg` 时另含 `result.svg`）、对象反读和验证文件全部放在里面。

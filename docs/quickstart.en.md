@@ -2,13 +2,13 @@
 
 ## Make your first figure
 
-For a first run, I suggest three steps: **download the complete repository → let Codex install
+For a first run, three steps are enough: **download the complete repository → let Codex install
 and check it → attach a table, confirm the meaning, and draw**. You do not need to learn Git or
 type the plotting commands yourself. Give Codex this prompt:
 
 ```text
 Download and keep the complete latest main repository, including runtime, from
-https://github.com/hang-jin/editaplot. Run editaplot.cmd setup and doctor.
+https://github.com/laidog000-prog/editaplot-flex. Run editaplot.cmd setup and doctor.
 Ask before installing Python; do not install or modify Origin.
 Then use $editaplot to inspect my table read-only, recommend charts, and ask me to confirm before drawing.
 Save editable OPJU, PNG, PDF, TIF and verification results in a new folder beside the original data.
@@ -21,13 +21,14 @@ it read-only. The requirements and details below are here when you need them, no
 
 Requirements: a physical Windows 10/11 x64 computer, 64-bit CPython 3.11 or 3.12 (3.12 recommended
 for new installations), and a local Origin/OriginPro version in the 2021–2026b compatibility target.
-The current CPython 3.12.14 + Pillow 13.0.0 + Origin 2024b (10.15.132) baseline has passed smoke,
+The upstream CPython 3.12.14 + Pillow 13.0.0 + Origin 2024b (10.15.132) baseline has passed smoke,
 six representative renders, and independent saved-project reopen checks, not every route or version.
+Fork upgrades in `editaplot-flex` are additionally verified end-to-end on Python 3.12 + Origin 2026b SR2.
 Python 3.11 has no live-verification claim; the older 3.10 record remains historical evidence.
 Other environments still require local capability checks. Origin 2020b and earlier, macOS,
 Linux, WSL, Wine/CrossOver, Parallels, and other VMs are unsupported.
 
-I currently publish 45 Origin plotting routes and retain 54 native-export PNGs in the asset
+This repository publishes 45 Origin plotting routes and retains 54 native-export PNGs in the asset
 inventory. The public page displays one representative per template, for 45 images. The other nine
 palette or mode examples retain their images, sample data, and plotting capabilities: all three
 SHAP palettes, steady-state PL, and PR curves remain selectable, for example. The 3D dual-density route accepts only upstream
@@ -108,9 +109,9 @@ The equivalent command-line entry point is:
    ambiguity such as column roles, error meaning, normalization, order, or dual axes.
 6. Freeze an immutable-source plotting plan; a real smoke test starts a dedicated Origin instance,
    then rendering proceeds only after connection and capability checks pass.
-7. Export OPJU, PNG, PDF, and TIF, then verify source hash, axes, fonts, layers, readback, and visual QA.
+7. Export OPJU, PNG, PDF, and TIF (plus `result.svg` when `export_svg` is enabled), then verify source hash, axes, fonts, layers, readback, and visual QA.
 
-I keep the `inspect → recommend → understand → plan` pipeline behind the scenes. A beginner should
+The `inspect → recommend → understand → plan` pipeline runs behind the scenes. A beginner should
 hear only what was detected, what will and will not be drawn, what is recommended, and what decision
 still belongs to them.
 
@@ -122,8 +123,8 @@ accepted long table has `Feature`, `SHAP value`, and `Feature value`. Optional r
 Chinese column names are also recognized.
 
 EditaPlot selects beeswarm-only, beeswarm with a top Mean |SHAP| axis, or the full grouped composite
-from the roles actually present. If Mean |SHAP| or grouped percentages are absent but requested, I
-first list the formula and lineage and wait for explicit approval of those derived items. The
+from the roles actually present. If Mean |SHAP| or grouped percentages are absent but requested, the Skill
+first lists the formula and lineage and waits for explicit approval of those derived items. The
 within-feature color normalization and deterministic beeswarm offset are also disclosed in the
 understanding checklist. The source file stays read-only. Use
 [`medical_shap_summary.csv`](../examples/gallery/medical_shap_summary.csv) as a starting table.
@@ -163,18 +164,20 @@ the selected template cannot express safely blocks adaptation instead of being s
 For XPS, cosmetic choices also cannot change source data, column roles, the binding-energy direction,
 component identity, or the verified single-region gradient-fill route.
 
-### Shortest exact-style route for XPS
+### Shortest exact-style route for XPS and general templates
 
-I suggest saying: “Use exact custom style: Raw `#173F5F`, Envelope `#C94C4C`, `2.4 pt` lines,
-`38%` fill transparency, an `18 × 18 cm` page, and no legend or legend frame.” After confirmation,
-I create a small JSON file and add `--visual-style-json xps-visual-style.json` to the plan command:
+For example, say: “Use exact custom style: Raw `#173F5F`, Envelope `#C94C4C`, `2.4 pt` lines,
+`38%` fill transparency, an `18 × 18 cm` page, and no legend or legend frame.” After confirmation, the Skill
+creates a small JSON file and adds `--visual-style-json xps-visual-style.json` to the plan command:
 
 ```json
 {"series_colors":{"raw":"#173F5F","envelope":"#C94C4C"},"line_width_pt":2.4,"fill_transparency_percent":38,"page_size_cm":{"width":18,"height":18},"legend_visible":false,"legend_position":"none","legend_frame":false}
 ```
 
-Exact values take precedence over the reference. I stop for correction when a field name, series,
-or value is invalid; reference suggestions are instead reported field by field as applied, template
+In **`editaplot-flex`**, general scientific templates (such as `trend` and `bar`) also accept `--visual-style-json` (including `font_family: "Times New Roman"`, `box_aspect`, `tick_direction`, `legend_columns`, `transparent_background`, and `export_svg`), alongside `--exclude-columns`, `--y2-title`, `--legend-labels-json`, and `bar` `dual_axis_bar_line`.
+
+Exact values take precedence over the reference. Invalid field names, missing series, or out-of-range
+values stop for correction; reference suggestions are instead reported field by field as applied, template
 default retained, or rejected. None of these visual choices changes the scientific contract.
 
 ## When you are ready to render
@@ -195,7 +198,7 @@ guaranteed. Codex reruns that same command only after the exact request is appro
 rejects it, Codex stops and explains instead of switching to administrator mode, editing DCOM/the
 registry, or routing through an external PowerShell session.
 
-I put `origin-smoke` before render so an EditaPlot-owned isolated Origin instance completes the
+`origin-smoke` runs before render so an EditaPlot-owned isolated Origin instance completes the
 minimal graph-and-export loop first; Doctor's read-only discovery is never treated as a successful
 live connection.
 
@@ -235,6 +238,6 @@ DCOM or the registry.
 
 The source file stays read-only. Missing measurements are never invented; helper columns may exist
 only in memory or in the editable Origin workbook.
-For an ordinary render, omit `--output-dir`. I have EditaPlot create
-`<source_stem>_EditaPlot_<timestamp>` beside the original CSV, TXT, XLS, or XLSX file and keep the
-RenderPlan, OPJU, PNG, PDF, TIF, object readback, and verification files together in that folder.
+For an ordinary render, omit `--output-dir`. EditaPlot creates
+`<source_stem>_EditaPlot_<timestamp>` beside the original CSV, TXT, XLS, or XLSX file and keeps the
+RenderPlan, OPJU, PNG, PDF, TIF (plus `result.svg` when `export_svg` is enabled), object readback, and verification files together in that folder.

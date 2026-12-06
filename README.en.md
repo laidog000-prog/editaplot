@@ -119,7 +119,7 @@ Use the plan we just confirmed and draw it through Origin. Export an editable OP
 Check the data mapping, axes, fonts, and exported appearance, then briefly report the output location and verification result.
 ~~~
 
-I have the Skill verify the local drawing path before rendering the formal dataset. It does not invent measurements, fitted components, or uncertainty values missing from the source.
+EditaPlot has the Skill verify the local drawing path before rendering the formal dataset. It does not invent measurements, fitted components, or uncertainty values missing from the source.
 
 By default, results stay together in a new folder beside the original dataset:
 
@@ -131,6 +131,7 @@ my-data_EditaPlot_<time>/
   result.png
   result.pdf
   result.tif
+  result.svg   # optional: emitted when export_svg is enabled
   …readback and verification reports
 ~~~
 
@@ -151,7 +152,7 @@ If an old plan reports <code>analysis_changed</code>, repeat the understanding a
 
 </details>
 
-## Three common requests to copy
+## Four common requests to copy
 
 ### I am not sure what to plot
 
@@ -175,19 +176,27 @@ First list what the current template can adopt, what must keep its default, and 
 Do not copy the reference's data, conclusions, sample names, or watermark.
 ~~~
 
+### Use `editaplot-flex` for line+symbol trends, custom fonts, transparent exports, or dual axes
+
+~~~text
+Use $editaplot to plot a line_symbol trend chart with the navy_ember palette, Times New Roman font,
+box_aspect 1.242, an inside 2-column borderless legend, transparent_background, and export_svg; exclude helper checksum columns.
+Explain the column mapping and visual style plan first, and wait for my confirmation before calling Origin.
+~~~
+
 ## Choose by your data
 
-I currently maintain **45 public plotting routes**. One route can accommodate different series counts, headers, and supported display modes.
+This fork retains all **45 public plotting routes** from upstream while unlocking unified styling, dual-axis bar+line, and transparent/SVG exports. One route can accommodate different series counts, headers, and supported display modes.
 
 You do not need a separate template for every material. Inspect the input example before using your own data.
 
 | Your data | Typical views | Input and examples |
 |---|---|---|
 | Materials, spectra and electrochemistry | XPS, XRD/GSAS, PL/TRPL, UV–Vis/Tauc, FTIR, NMR, DSC, XAS, EIS, CV, LSV | [XPS table](runtime/templates/xps/data_template.csv) · [XRD refinement](runtime/templates/xrd/example_gsas_publication.csv) |
-| Grouped observations, uncertainty and composition | Bars, raw points, boxes, violins, rainclouds, stacked/percentage composition and forests | [Grouped boxes](runtime/templates/grouped_box/data_template.csv) · [Bars with uncertainty](runtime/templates/bar/data_template.csv) |
+| Grouped observations, uncertainty and composition | Bars, dual-axis grouped bars + line (`dual_axis_bar_line`), raw points, boxes, violins, rainclouds, stacked/percentage composition and forests | [Grouped boxes](runtime/templates/grouped_box/data_template.csv) · [Bars with uncertainty](runtime/templates/bar/data_template.csv) |
 | Medical and model evaluation | ROC, PR, calibration, DCA, confusion matrices, Bland–Altman, paired trajectories and precomputed SHAP | [SHAP dashboard table](runtime/templates/shap_dashboard/data_template.csv) · [Gallery](docs/gallery.en.md) |
 | Fluorescence, EEG and research signals | G–S phasors, common-amplitude traces, time–frequency matrices and event raster | [Data contracts and usage](docs/research_signals.md) |
-| Relationships, flows and 3D | Scatter, bubbles, trends, radar, Sankey, directed networks and meaningful 3D curves | [Native examples and data](docs/gallery.en.md) |
+| Relationships, flows and 3D | Scatter, bubbles, trends (line or `line_symbol`), radar, Sankey, directed networks and meaningful 3D curves | [Native examples and data](docs/gallery.en.md) |
 | Categorical matrices | Heatmaps and density-adaptive matrices, retaining values and order | [Input format](runtime/templates/heatmap/data_template.csv) |
 
 XPS, GSAS, SHAP, lifetime, and bandgap workflows have specific scientific boundaries.
@@ -202,9 +211,9 @@ Choose among **template defaults, reference-guided suggestions, and exact custom
 
 A reference provides compatible grammar and style, not borrowed values, conclusions, sample names, or watermarks.
 
-For XPS, for example: “Raw <code>#173F5F</code>, <code>2.4 pt</code> lines, <code>38%</code> fill transparency, an <code>18 × 18 cm</code> page, and no legend.”
+In `editaplot-flex`, verified `--visual-style-json` overrides work across both XPS and general scientific templates—supporting exact series colors, line widths, fill transparency, `box_aspect`, `Times New Roman` and other spaced font names, tick directions, top/right ticks, multi-column/inside legends, RGBA `transparent_background`, and `export_svg`. For XPS, for example: “Raw <code>#173F5F</code>, <code>2.4 pt</code> lines, <code>38%</code> fill transparency, an <code>18 × 18 cm</code> page, and no legend.”
 
-Supported adjustments differ by template. Codex reports each request as applied, default retained, or rejected. It does not present an unsupported parameter as if it worked.
+Codex reports each request as applied, default retained, or rejected. It does not present an unsupported parameter as if it worked.
 
 [Chinese palette selector](docs/palette-guide.md) · [Reference and exact-style policy](skill/editaplot/references/reference-figures.md)
 
@@ -215,7 +224,7 @@ Supported adjustments differ by template. Codex reports each request as applied,
 | OS | Physical Windows 10/11 x64; macOS, Linux, WSL, Wine/CrossOver, Parallels and other VMs are unsupported |
 | Python | 64-bit CPython 3.11 / 3.12; 3.12 preferred, with automatic compatible-interpreter discovery |
 | Origin | 2021–2026b is the compatibility target, not an assurance for every version/template combination |
-| Live baseline | Python 3.12.14 + Pillow 13.0.0 + Origin 2024b (10.15.132), six representative regressions; other environments need smoke and template capability checks |
+| Live baseline | Upstream: Python 3.12.14 + Pillow 13.0.0 + Origin 2024b (10.15.132), six regressions. Fork upgrades: verified end-to-end on Python 3.12 + Origin 2026b SR2 (10.35.0243) plus 2,044 unit tests; other environments still need smoke and template checks |
 | Installation | Complete repository and project-local dependencies; Origin is not bundled, installed or modified |
 
 **Grant only task-scoped access.** Read the repository and selected data. Write only to the project, the current user's <code>$HOME\.codex\skills\editaplot</code>, and the data folder.
@@ -237,7 +246,7 @@ See [installation and troubleshooting](docs/installation.md) for the full proced
 
 </details>
 
-**Deidentify sensitive data first**, including names or IDs left in reference images. I do not claim that the Skill finds every sensitive detail.
+**Deidentify sensitive data first**, including names or IDs left in reference images. EditaPlot does not claim that the Skill finds every sensitive detail.
 
 The local plotting runtime does not initiate a network upload. Files given to Codex remain governed by your account, organization, and retention policies. See [Privacy](PRIVACY.md).
 
@@ -263,9 +272,9 @@ The local plotting runtime does not initiate a network upload. Files given to Co
 | Check Origin-version boundaries | [2021–2026b compatibility](docs/origin-2021-2026-compatibility.md) |
 | Understand source, dependencies and release scope | [Release boundaries](docs/release-boundaries.md) · [Dependency inventory](docs/dependency-inventory.md) |
 
-## Star trend
+## Upstream Star trend
 
-If EditaPlot saved you time, a Star helps other researchers find it. I record only daily repository totals—**not account lists, IDs or personal star timestamps**.
+If EditaPlot saved you time, a Star on the upstream repository [`hang-jin/editaplot`](https://github.com/hang-jin/editaplot) helps other researchers find it. Upstream records only daily repository totals—**not account lists, IDs or personal star timestamps**.
 
 <div align="center">
   <a href="https://github.com/hang-jin/editaplot"><img src="https://raw.githubusercontent.com/hang-jin/editaplot/metrics/assets/star-trend/stars.svg" width="760" alt="EditaPlot aggregate GitHub Star trend"></a>
@@ -273,7 +282,7 @@ If EditaPlot saved you time, a Star helps other researchers find it. I record on
 
 ## Open source, contributing, and support
 
-I independently maintain EditaPlot under [Apache License 2.0](LICENSE). It is not affiliated with, sponsored by or endorsed by OriginLab Corporation; product names describe compatibility only.
+Upstream EditaPlot is independently maintained by [`hang-jin`](https://github.com/hang-jin) under [Apache License 2.0](LICENSE); this fork ([`laidog000-prog/editaplot-flex`](https://github.com/laidog000-prog/editaplot-flex)) is distributed under the same Apache License 2.0 while preserving all upstream notices and attribution. It is not affiliated with, sponsored by or endorsed by OriginLab Corporation; product names describe compatibility only.
 
 Useful feedback includes a shareable minimal example and clear reproduction steps. Do not put medical records, private data, credentials or full private paths in Issues.
 
@@ -281,12 +290,14 @@ Useful feedback includes a shareable minimal example and clear reproduction step
 
 ## Buy me a coffee ☕
 
-If EditaPlot helped, you are welcome to buy me a coffee. Even a small tip encourages continued work on templates and tutorials.
+> **Attribution note**: This section and the WeChat QR code below are preserved from upstream and belong to the original author [`hang-jin`](https://github.com/hang-jin) (not the fork maintainer).
+
+If EditaPlot helped, you are welcome to buy the upstream author a coffee. Even a small tip encourages continued work on templates and tutorials.
 
 Tips are entirely optional. They do not unlock features, change support priority or affect Apache-2.0 rights. Sharing the project or reporting a useful issue is just as welcome.
 
 <details>
-<summary>WeChat support QR</summary>
+<summary>WeChat support QR (upstream author)</summary>
 
 <p align="center"><a href="assets/support/wechat-tip.png"><img src="assets/support/wechat-tip.png" width="280" alt="Author-provided WeChat support QR code"></a></p>
 

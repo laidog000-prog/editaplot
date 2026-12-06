@@ -2,18 +2,18 @@
 
 ## 先看兼容范围
 
-我目前把 EditaPlot V1 的完整支持范围限定为 **Windows 10/11 x64 实体电脑**。macOS（Intel 与 Apple Silicon）、
+EditaPlot V1 目前把完整支持范围限定为 **Windows 10/11 x64 实体电脑**。macOS（Intel 与 Apple Silicon）、
 Linux、WSL、Wine/CrossOver、Parallels 及其他虚拟机均不支持。当前没有 Mac 绘图模式，
 也不建议用兼容层尝试调用 Origin。
 
-我让 `doctor` 硬性检查 Windows 版本和 x64 架构，但它无法可靠识别所有虚拟机；如果机器类型
+`doctor` 会硬性检查 Windows 版本和 x64 架构，但它无法可靠识别所有虚拟机；如果机器类型
 不明确，请你确认它是实体 Windows 电脑。V1 对虚拟机仍不提供支持承诺。
 
 你还需要：
 
 - 64 位 CPython 3.11 或 3.12；新安装推荐 3.12，安全依赖锁定 Pillow 13.0.0，不再支持 Python 3.10；
-- 本机已安装兼容目标范围内的 Origin/OriginPro 2021–2026b；当前实机回归基线为 CPython 3.12.14 +
-  Pillow 13.0.0 + Origin 2024b / 10.15.132，其他环境仍须通过真实 smoke 和模板能力检查；
+- 本机已安装兼容目标范围内的 Origin/OriginPro 2021–2026b；上游实机回归基线为 CPython 3.12.14 +
+  Pillow 13.0.0 + Origin 2024b / 10.15.132（`editaplot-flex` Fork 升级另在 Python 3.12 + Origin 2026b SR2 完成端到端实测），其他环境仍须通过真实 smoke 和模板能力检查；
 - 完整的 EditaPlot 仓库，而不只是 `skill/editaplot` 子目录。
 
 Origin 2020b 及更早版本不在当前外部 `originpro` 路线的支持范围内。
@@ -24,13 +24,13 @@ Python 3.11 尚无实机验证声明，旧 CPython 3.10 + Origin 2024b 记录保
 [Origin 2021–2026b 兼容说明](origin-2021-2026-compatibility.md)。
 
 > `editaplot.cmd` 会优先使用电脑上已有的兼容 Python。Python 依赖只进入项目目录的
-> `.editaplot-venv`。完全没有兼容 Python 时，我会要求 Codex 先说明并取得你的明确确认，才可安装官方
+> `.editaplot-venv`。完全没有兼容 Python 时，Codex 必须先说明并取得你的明确确认，才可安装官方
 > Python；环境修复不会安装或修改 Origin。你无需提前打开 Origin，正式绘图前的真实 smoke
 > 会自动启动一个由 EditaPlot 独占的专用实例并验证连接。
 
 ## 先给 Codex 哪些权限
 
-我建议只批准完成当前任务必需的范围。不同 Codex 客户端显示的权限名称可能略有不同，但实际用途
+建议只批准完成当前任务必需的范围。不同 Codex 客户端显示的权限名称可能略有不同，但实际用途
 应当能对应到下面五项：
 
 | 最小权限 | 具体范围 | 为什么需要 |
@@ -67,8 +67,8 @@ Codex 账号、组织和数据保留策略约束。医学数据或参考图在�
 在 PowerShell 中运行：
 
 ```powershell
-git clone https://github.com/hang-jin/editaplot.git
-Set-Location editaplot
+git clone https://github.com/laidog000-prog/editaplot-flex.git
+Set-Location editaplot-flex
 .\editaplot.cmd setup
 ```
 
@@ -95,7 +95,7 @@ GitHub 账号不是必需的。任选一种方式：
 
 ### 已有 Python 3.10 环境怎样迁移？
 
-我不会把旧环境删掉，也不会修改全局 Python。更新完整仓库后重跑 `setup`，启动器会寻找
+启动器不会把旧环境删掉，也不会修改全局 Python。更新完整仓库后重跑 `setup`，启动器会寻找
 64 位 CPython 3.11/3.12，用兼容解释器新建项目环境，并把旧环境保留在
 `.editaplot-venv.retained-*`。这些目录只是备份，不会被自动选为运行环境，也不会在后续修复中自动清理。
 如果没有兼容解释器，会先停下来提示，再按下方流程说明 Python 安装并征得你的同意。
@@ -109,7 +109,7 @@ Pillow 来假装升级成功。完成迁移后先运行 `doctor`；正式绘图�
 也可以把下面这段直接交给 Codex，让它在得到你的确认后完成下载与项目级配置：
 
 ```text
-请从 https://github.com/hang-jin/editaplot 下载完整仓库到一个新文件夹。
+请从 https://github.com/laidog000-prog/editaplot-flex 下载完整仓库到一个新文件夹。
 不要只复制 skill/editaplot 子目录。阅读 README.md 和 docs/installation.md，
 先复用已有的 64 位 CPython 3.11/3.12；若完全没有兼容版本，请先说明安装官方 Python 3.12
 是系统级变更并等我明确同意。之后在仓库根目录运行 editaplot.cmd setup，Python 包只进入
@@ -134,14 +134,14 @@ Pillow 来假装升级成功。完成迁移后先运行 `doctor`；正式绘图�
 .\editaplot.cmd start "$HOME\Documents\my-data.csv"
 ```
 
-我会让 EditaPlot 在后台完成环境检查、数据识别和图形推荐。你不需要理解 `inspect`、`recommend`、
+EditaPlot 会在后台完成环境检查、数据识别和图形推荐。你不需要理解 `inspect`、`recommend`、
 `understand` 或 `RenderPlan` 这些内部步骤；Codex 会用大白话汇总数据类型、每列用途、要画的
 图形元素、保留但不画的内容和不会自动进行的计算。你确认科学目的与这份清单后才能进入绘图；
 列含义、误差、归一化、排序等科学选择存在歧义时，它只追问会改变图意的部分。
 
 ## 列很多时，EditaPlot 怎样避免“全部画上去”
 
-我把每个源列分为五类：主要绘图证据、可见辅助元素、仅用于计算或验证、保留但不绘制、仍不确定。
+EditaPlot 把每个源列分为五类：主要绘图证据、可见辅助元素、仅用于计算或验证、保留但不绘制、仍不确定。
 每列必须且只能出现一次；不确定列会阻止绘图计划，不会自动变成另一条曲线。
 
 GSAS / GSAS-II XRD Rietveld 是一个典型例子。对 Powder CSV 或 Publication CSV，Skill 会区分
@@ -156,7 +156,7 @@ Observed、Calculated、可选 Background、文件提供的 Difference、明确�
 
 ## 如果还上传了一张参考图
 
-PNG、JPEG 或 TIFF 参考图只作为视觉简报。我会让 Codex 先总结它的面板、插图、点线柱等元素、
+PNG、JPEG 或 TIFF 参考图只作为视觉简报。Codex 会先总结它的面板、插图、点线柱等元素、
 数据编码和有限的视觉风格，再分别告诉你哪些可以采用、哪些保持模板默认、哪些必须拒绝、哪些仍需
 确认。只有已经通过数据语义确认、且当前模板能够安全表达的部分，才会进入绘图计划。
 
@@ -183,7 +183,7 @@ OPJU，也不承诺任意图 1:1 复刻。你可以直接这样说：
 .\editaplot.cmd doctor
 ```
 
-我让 Doctor 把 Python、Windows、runtime、依赖和 Origin 应用分别报告：
+Doctor 会把 Python、Windows、runtime、依赖和 Origin 应用分别报告：
 
 - `ready_for_analysis`：可以只读分析数据；
 - `registration_detected`：只读发现了至少一个 Origin Automation 注册，不代表已经连接；
@@ -204,7 +204,7 @@ runtime 和默认启动入口等静态前提已找到，后者只说明当前 Do
 若 `origin_execution_context.status=unknown`，则 Windows 执行身份无法验证；它不是待审批状态，
 即使静态前提已找到也必须在 COM 前停止，不能根据 `USERNAME` 或 `USERPROFILE` 猜测身份。
 
-你不需要阅读 CLSID、注册表视图或多版本候选列表。我会让 Codex 只用一到三句说明
+不需要阅读 CLSID、注册表视图或多版本候选列表。Codex 只会用一到三句说明
 “能否分析、是否发现默认启动入口、下一步是什么”；完整字段保留在 JSON 诊断中。
 
 如仅缺项目级 Python 依赖，可运行：
@@ -232,7 +232,7 @@ $smokeDir = Join-Path $env:TEMP ("EditaPlot-origin-smoke-" + (Get-Date -Format "
 `origin-smoke` 默认启动一个由 EditaPlot 所有的隔离 Origin 实例，并完成最小建图与导出闭环。
 只有 smoke 通过后才能运行正式 render。普通 render 不要指定 `--output-dir`：runtime 会在
 原始 CSV、TXT、XLS 或 XLSX 所在目录中新建
-`<source_stem>_EditaPlot_<timestamp>` 同级文件夹，将 RenderPlan、OPJU、PNG、PDF、TIF、
+`<source_stem>_EditaPlot_<timestamp>` 同级文件夹，将 RenderPlan、OPJU、PNG、PDF、TIF（开启 `export_svg` 时另含 `result.svg`）、
 对象反读、验证与 provenance 集中保存。源文件不会被覆盖。只有你明确要求其他目的地时，
 才可为 render 指定 `--output-dir`。
 
@@ -257,7 +257,7 @@ Origin 窗口不会继续占锁。该保护不覆盖手动 Origin 脚本、旧�
 
 ## 如果电脑完全没有兼容 Python
 
-如果电脑完全没有兼容 Python，我会要求 Codex 先用中文告诉你：接下来可能安装一个
+如果电脑完全没有兼容 Python，Codex 会先用中文告诉你：接下来可能安装一个
 **用户范围的官方 Python 3.12**，这是系统级变更。
 先用 Windows 官方包管理器 winget 只读查看准确的软件包信息：
 
@@ -278,12 +278,12 @@ winget install --exact --id Python.Python.3.12 --source winget --scope user --ar
 .\editaplot.cmd doctor
 ```
 
-若 winget 不存在或安装失败，我会让 Codex 停止自动安装并带你使用
+若 winget 不存在或安装失败，Codex 会停止自动安装并带你使用
 [python.org 官方 Windows 下载页](https://www.python.org/downloads/windows/)安装 64 位 Python
 3.12，然后重跑 `setup`。winget 的参数含义可查阅
 [Microsoft 官方 install 文档](https://learn.microsoft.com/windows/package-manager/winget/install)。
 
-我不会让 Codex 在未确认时安装 Python，不会改用来历不明的镜像或安装包，也不会因为 Python 已就绪而
+Codex 不会在未确认时安装 Python，不会改用来历不明的镜像或安装包，也不会因为 Python 已就绪而
 宣称 Origin 已可调用。Doctor 只读枚举 `Origin.Application`、`Origin.ApplicationSI` 和安装
 候选；真实 smoke 才会启动专用实例、读取实际版本并验证连接。
 
@@ -293,7 +293,7 @@ winget install --exact --id Python.Python.3.12 --source winget --scope user --ar
 
 ### 一次绘图要多久？为什么有人会等三四十分钟甚至一个小时？
 
-我把“首次下载与安装”和“已经配置好以后画一张图”分开看。环境已经准备好、普通数据的科学含义
+这里把“首次下载与安装”和“已经配置好以后画一张图”分开看。环境已经准备好、普通数据的科学含义
 也已经确认后，从本地数据识别、Origin smoke、正式绘图导出到验证，完整流程在 **4–5 分钟内**
 可以视为正常范围；这是一条排障参考线，不是对所有电脑和所有复杂数据的硬性承诺。
 
@@ -334,7 +334,7 @@ smoke 和 render 的 JSONL 进度事件会包含从各自 worker 启动起计算
 ```
 
 反馈问题时，请一并提供运行的命令、最后一条事件的 `type`、`step` 和 `elapsed_seconds`、是否首次
-安装，以及当时是否正在等待确认。这样我能判断是下载、环境、数据理解、Origin 连接，还是绘图
+安装，以及当时是否正在等待确认。这样就能直接判断是下载、环境、数据理解、Origin 连接，还是绘图
 导出阶段，而不是靠猜测。
 
 ### 为什么不能只复制 Skill 文件夹？
@@ -410,8 +410,8 @@ burned-in text before they are provided; EditaPlot does not automatically detect
 With Git:
 
 ```powershell
-git clone https://github.com/hang-jin/editaplot.git
-Set-Location editaplot
+git clone https://github.com/laidog000-prog/editaplot-flex.git
+Set-Location editaplot-flex
 .\editaplot.cmd setup
 ```
 

@@ -1,8 +1,9 @@
 # Security policy
 
 Report suspected command-injection, path-disclosure, credential, unsafe dependency-installation, or
-local automation issues through
-[GitHub private vulnerability reporting](https://github.com/hang-jin/editaplot/security/advisories/new)
+local automation issues for this fork through
+[GitHub private vulnerability reporting](https://github.com/laidog000-prog/editaplot-flex/security/advisories/new)
+(or upstream [`hang-jin/editaplot`](https://github.com/hang-jin/editaplot) when applicable)
 before public disclosure. Do not put credentials, private data, PHI, local paths, or exploit details
 in a public issue.
 
