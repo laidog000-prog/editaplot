@@ -25,7 +25,13 @@ from .base_style_contract import pt_to_origin_width_units
 from .export_utils import export_graph
 from .safe_errors import OriginDrawError
 from .session import OriginSession
-from .verify_utils import read_layer_geometry_percent, require_nonempty
+from .verify_utils import (
+    apply_transparent_background,
+    origin_font_code,
+    read_layer_geometry_percent,
+    require_nonempty,
+    verify_background_state,
+)
 
 PLOTXYZ_TYPE = 240
 GLTRAJECT_TEMPLATE = "glTraject"
@@ -279,7 +285,7 @@ def _build_graph(
         layer.set_float(f"{axis}.to", float(values[1]))
         layer.set_float(f"{axis}.inc", float(values[2]))
 
-    font_code = int(round(float(op.lt_float(f"font({style.font_family})"))))
+    font_code = origin_font_code(op, style.font_family)
     for axis in ("x", "y", "z"):
         layer.set_int(f"{axis}.label.font", font_code)
         layer.set_float(f"{axis}.label.pt", style.tick_label_size_pt)
@@ -433,12 +439,26 @@ def run_trajectory3d_template(
     preparation: ScientificPreparation | None = None,
 ) -> dict[str, Any]:
     resolved = _resolve_preparation(manifest, frame, output, preparation)
+    style = resolved.plot_spec.display_plan.figure_style
+    transparent = bool(getattr(style, "transparent_background", False)) if style is not None else False
+    output_svg = (
+        getattr(output, "result_svg", output.output_dir / "result.svg")
+        if (style is not None and bool(getattr(style, "export_svg", False)))
+        else None
+    )
     with OriginSession(keep_open=keep_origin_open) as session:
         op = session.op
         if op is None or session.environment is None:
             raise OriginDrawError("Origin session was not initialized.")
         logger.write(f"Origin connected: version {session.environment.origin_version}")
         graph, verify_report = _build_graph(op, frame, output, resolved)
+        if transparent:
+            layers = [graph[idx] for idx in range(len(graph))] if hasattr(graph, "__len__") else [graph[0]]
+            apply_transparent_background(graph, layers)
+            op.lt_exec("doc -uw;")
+            verify_report["origin_background_state"] = verify_background_state(
+                graph, layers, transparent=True
+            )
         exports = export_graph(
             op,
             graph,
@@ -446,6 +466,8 @@ def run_trajectory3d_template(
             output.result_pdf,
             output.result_tif,
             raster_width=2400,
+            transparent_background=transparent,
+            output_svg=output_svg,
         )
         verify_report["exports"] = exports
         write_json(output.origin_verify_report, verify_report)
@@ -459,13 +481,16 @@ def run_trajectory3d_template(
         if keep_origin_open:
             session.show()
         logger.write("trajectory3d Origin graph verified and exported")
-    return {
+    payload: dict[str, Any] = {
         "opju": str(output.result_opju),
         "png": str(output.result_png),
         "pdf": str(output.result_pdf),
         "tif": str(output.result_tif),
         "verify": verify_report,
     }
+    if output_svg is not None and exports.get("svg"):
+        payload["svg"] = str(output_svg)
+    return payload
 
 
 __all__ = [

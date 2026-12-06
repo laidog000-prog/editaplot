@@ -72,7 +72,10 @@ rendering, exporting, and readback.
    temporary copied attachment and the original folder cannot be recovered, ask once for the intended
    local source/output folder before rendering; never guess an unrelated workspace destination.
 7. After selecting a candidate template, run `editaplot.cmd understand <data-file>
-   --template-id <id>` with the same confirmed mapping that will be used for planning. Group its
+   --template-id <id>` with the same confirmed mapping that will be used for planning (use
+   `--exclude-columns <col1,col2>` to mark non-plotted columns ignored, or partial `--mapping-json`
+   for modes such as `bar` `dual_axis_bar_line` with `series_right` or `trend` `line_symbol`).
+   Group its
    result into a short checklist: data type; columns to draw; columns used only for support or
    validation; columns retained but not drawn; proposed figure elements; and calculations that
    will **not** be performed. Every source column must appear exactly once. If any item is
@@ -110,12 +113,17 @@ rendering, exporting, and readback.
    `assets/palettes/palette-selector-public.zh-CN.png`, and recommend no more than two compatible
    `palette_id` values. Read `references/palettes.md` before freezing one.
 12. Internally freeze the confirmed choice with `editaplot.cmd plan`; never hand-edit a plan or write
-   a decision back to the source file. For an exact XPS request, write the confirmed values to a
-   separate JSON object and pass its path with `--visual-style-json`. The supported exact fields are
-   `series_colors`, `line_width_pt`, `fill_transparency_percent`, `page_size_cm`, `legend_visible`,
-   `legend_position`, and `legend_frame`. Invalid explicit fields or values must fail fast and be
-   corrected with the user; never silently discard them or fall back to a reference/default style.
-   The render command copies this approved plan into the final output folder as `render-plan.json`.
+    a decision back to the source file. Pass the same `--exclude-columns` as `understand`, plus
+    optional `--x-title`, `--y-title`, `--y2-title`, and `--legend-labels-json` (display-only labels;
+    source CSV stays immutable). For an exact visual request on XPS or scientific-table templates,
+    write the confirmed values to a separate JSON object and pass its path with `--visual-style-json`.
+    Supported fields include `series_colors`, `line_width_pt`, `fill_transparency_percent`,
+    `page_size_cm`, `box_aspect`, `font_family`, `line_style`, `symbol_kind`, `symbol_interior`,
+    `marker_size_pt`, `tick_direction`, `legend_visible`, `legend_position`, `legend_frame`,
+    `legend_columns`, `transparent_background`, and `export_svg`. Invalid explicit fields or values
+    must fail fast and be corrected with the user; never silently discard them or fall back to a
+    reference/default style.
+    The render command copies this approved plan into the final output folder as `render-plan.json`.
 13. Treat Origin readiness as technical state only. Doctor performs read-only discovery of
     `Origin.Application`, `Origin.ApplicationSI`, installed candidates, Python, `originpro`, and
     `OriginExt`; it never launches Origin and `ready_for_render` never means a live connection

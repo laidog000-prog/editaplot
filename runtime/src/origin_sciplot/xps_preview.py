@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import math
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +18,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from matplotlib.text import Text
 from matplotlib.ticker import AutoMinorLocator, FixedLocator, FuncFormatter, MaxNLocator, NullLocator
 
 from origin_sciplot.origin_backend.base_style_contract import (
@@ -513,15 +515,18 @@ def _build_xps_preview_figure(preparation: XpsPreparation) -> Figure:
     else:
         adaptive_axis_plan = _adaptive_axis_plan(preparation, columns)
         y_from, y_to = adaptive_axis_plan.y_from, adaptive_axis_plan.y_to
+    visual = preparation.visual_contract
+    transparent = bool(visual.transparent_background or visual.figure_style.transparent_background)
+    bg_color = "none" if transparent else "white"
     preview_style = _resolved_preview_style(preparation)
     figure = Figure(
         figsize=(preview_style.width_in, preview_style.height_in),
         dpi=100,
-        facecolor="white",
+        facecolor=bg_color,
     )
     FigureCanvasAgg(figure)
     axis = figure.add_subplot(1, 1, 1)
-    axis.set_facecolor("white")
+    axis.set_facecolor(bg_color)
     _draw_preview_series(axis, preparation, x, views, y_from, preview_style)
 
     axis_plan = preparation.plot_spec.axis
@@ -615,6 +620,9 @@ def _build_xps_preview_figure(preparation: XpsPreparation) -> Figure:
         }
         if visual.legend_position == "outside_right":
             legend_kwargs.update({"loc": "upper left", "bbox_to_anchor": (1.02, 1.0)})
+        legend_families = list(
+            dict.fromkeys([visual.figure_style.font_family, "Arial", "Microsoft YaHei", "SimHei"])
+        )
         axis.legend(
             [handle_by_label[label] for label in ordered_labels],
             ordered_labels,
@@ -623,13 +631,19 @@ def _build_xps_preview_figure(preparation: XpsPreparation) -> Figure:
             handletextpad=0.65,
             labelspacing=0.55,
             prop={
-                "family": ["Arial", "Microsoft YaHei", "SimHei"],
+                "family": legend_families,
                 "size": preview_style.legend_pt,
                 "weight": "bold",
             },
             **legend_kwargs,
         )
     style = visual.figure_style
+    font_family = style.font_family
+    for text in figure.findobj(match=Text):
+        if re.search(r"[\u3400-\u9fff]", text.get_text()):
+            text.set_fontfamily("Microsoft YaHei")
+        else:
+            text.set_fontfamily(font_family)
     figure.subplots_adjust(
         left=style.layer_left_percent / 100.0,
         right=(
@@ -650,13 +664,16 @@ def render_xps_preview_png(preparation: XpsPreparation) -> bytes:
     and its SHA-256 digest must still match the preparation object.
     """
     figure = _build_xps_preview_figure(preparation)
+    visual = preparation.visual_contract
+    transparent = bool(visual.transparent_background or visual.figure_style.transparent_background)
     output = io.BytesIO()
     try:
         figure.savefig(
             output,
             format="png",
             dpi=160,
-            facecolor="white",
+            facecolor="none" if transparent else "white",
+            transparent=transparent,
             edgecolor="none",
             metadata={"Software": "EditaPlot"},
         )

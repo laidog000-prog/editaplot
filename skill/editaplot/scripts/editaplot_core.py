@@ -1477,24 +1477,154 @@ def _beginner_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _prepare_with_mapping(service: Any, path: str | Path, mapping: dict[str, Any] | None) -> Any:
-    """Honor explicit scientific roles before automatic inference can fail."""
-    if mapping is None:
+def _normalize_exclude_columns(exclude_columns: Any) -> tuple[str, ...]:
+    if exclude_columns is None:
+        return ()
+    if isinstance(exclude_columns, str):
+        raw_items: Iterable[Any] = (exclude_columns,)
+    elif isinstance(exclude_columns, (list, tuple, set)):
+        raw_items = exclude_columns
+    else:
+        raise EditaPlotError("mapping_invalid", "exclude_columns must be a list of column names.")
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        if not isinstance(item, str):
+            raise EditaPlotError("mapping_invalid", "exclude_columns entries must be strings.")
+        for token in item.split(","):
+            name = token.strip()
+            if name and name not in seen:
+                seen.add(name)
+                ordered.append(name)
+    return tuple(ordered)
+
+
+def _merge_partial_mapping(
+    source_columns: Iterable[str],
+    base_assignments: dict[str, str],
+    overridden: dict[str, str],
+    excluded: tuple[str, ...],
+    *,
+    anchor_roles: set[str],
+) -> dict[str, str]:
+    known_columns = set(source_columns)
+    unknown = [col for col in (*overridden, *excluded) if col not in known_columns]
+    if unknown:
+        raise EditaPlotError(
+            "mapping_unknown_column",
+            f"Unknown source column in mapping/exclude_columns: {unknown[0]!r}.",
+            unknown_columns=unknown,
+        )
+    merged = dict(base_assignments)
+    auto_anchors = {col for col, role in merged.items() if role in anchor_roles}
+    merged.update(overridden)
+    for col in excluded:
+        merged[col] = "ignored"
+    excluded_anchors = [col for col in excluded if col in auto_anchors]
+    if excluded_anchors and not any(role in anchor_roles for role in merged.values()):
+        raise EditaPlotError(
+            "mapping_anchor_excluded",
+            f"Cannot exclude sole anchor column {excluded_anchors[0]!r} without another anchor.",
+            excluded_columns=excluded_anchors,
+        )
+    return merged
+
+
+def _prepare_with_mapping(
+    service: Any,
+    path: str | Path,
+    mapping: dict[str, Any] | None,
+    *,
+    exclude_columns: Iterable[str] | str | None = None,
+) -> Any:
+    """Honor explicit scientific roles and column exclusions before automatic inference."""
+    if mapping is not None and not isinstance(mapping, dict):
+        raise EditaPlotError("mapping_invalid", "Mapping JSON must be an object.")
+    excluded = tuple(
+        dict.fromkeys(
+            (
+                *_normalize_exclude_columns(mapping.get("ignored_columns") if mapping else None),
+                *_normalize_exclude_columns(mapping.get("exclude_columns") if mapping else None),
+                *_normalize_exclude_columns(exclude_columns),
+            )
+        )
+    )
+    if mapping is None and not excluded:
         return service.prepare(path)
-    assignments = mapping.get("assignments")
-    if not isinstance(assignments, dict):
+    raw_assignments = mapping.get("assignments") if mapping else None
+    context = str(mapping.get("energy_kind") or mapping.get("plot_mode") or "") if mapping else ""
+    if (raw_assignments is not None and not isinstance(raw_assignments, dict)) or (
+        raw_assignments is None and not excluded and not context
+    ):
         raise EditaPlotError("mapping_invalid", "Mapping JSON needs an assignments object.")
-    assignments = {str(key): str(value) for key, value in assignments.items()}
-    context = str(mapping.get("energy_kind") or mapping.get("plot_mode") or "")
+    explicit_assignments = (
+        {str(key): str(value) for key, value in raw_assignments.items()}
+        if raw_assignments is not None
+        else None
+    )
     from origin_sciplot.scientific_workflow import ScientificColumnMapping
-    from origin_sciplot.template_service import ScientificTemplateService
+    from origin_sciplot.template_service import ScientificTemplateService, TemplateServiceError
 
     if isinstance(service, ScientificTemplateService):
-        return service.prepare(path, column_mapping=ScientificColumnMapping(
-            assignments=tuple(assignments.items()), plot_mode=context or None,
-        ))
+        if explicit_assignments is not None and not excluded:
+            try:
+                return service.prepare(
+                    path,
+                    column_mapping=ScientificColumnMapping(
+                        assignments=tuple(explicit_assignments.items()),
+                        plot_mode=context or None,
+                    ),
+                )
+            except TemplateServiceError as exc:
+                if exc.code != "mapping_incomplete":
+                    raise
+        auto = service.prepare(path)
+        merged = _merge_partial_mapping(
+            auto.source_columns,
+            dict(auto.payload.assignments),
+            dict(explicit_assignments or {}),
+            excluded,
+            anchor_roles={"x", "category"},
+        )
+        resolved_mode: str | None = context or auto.payload.plot_spec.plot_mode
+        if (
+            not context
+            and service.manifest.id == "bar"
+            and (
+                "series_right" in merged.values()
+                or auto.payload.plot_spec.plot_mode == "dual_axis_bar_line"
+            )
+        ):
+            resolved_mode = None
+        return service.prepare(
+            path,
+            column_mapping=ScientificColumnMapping(
+                assignments=tuple((col, merged[col]) for col in auto.source_columns),
+                plot_mode=resolved_mode or None,
+            ),
+        )
+
     prepared = service.prepare(path)
-    return service.confirm_mapping(prepared, assignments=assignments, energy_kind=context)
+    if (
+        explicit_assignments is not None
+        and not excluded
+        and set(explicit_assignments) == set(prepared.source_columns)
+    ):
+        return service.confirm_mapping(prepared, assignments=explicit_assignments, energy_kind=context)
+    suggested = (
+        dict(prepared.mapping_request.suggested_roles) if prepared.mapping_request is not None else {}
+    )
+    merged = _merge_partial_mapping(
+        prepared.source_columns,
+        suggested,
+        dict(explicit_assignments or {}),
+        excluded,
+        anchor_roles={"x"},
+    )
+    energy_kind = context or (
+        (prepared.mapping_request.energy_kind or "") if prepared.mapping_request is not None else ""
+    )
+    return service.confirm_mapping(prepared, assignments=merged, energy_kind=energy_kind)
 
 
 def _prepare_template_for_understanding(
@@ -1502,6 +1632,7 @@ def _prepare_template_for_understanding(
     *,
     template_id: str,
     mapping: dict[str, Any] | None,
+    exclude_columns: Iterable[str] | str | None = None,
     engine_home: str | Path | None,
 ) -> tuple[Any, Any, Path]:
     """Prepare one route without previewing, rendering, or calling Origin."""
@@ -1515,7 +1646,7 @@ def _prepare_template_for_understanding(
     registry = TemplateServiceRegistry()
     try:
         service = registry.get(template_id)
-        prepared = _prepare_with_mapping(service, path, mapping)
+        prepared = _prepare_with_mapping(service, path, mapping, exclude_columns=exclude_columns)
     except TemplateServiceError as exc:
         raise EditaPlotError(exc.code, str(exc)) from exc
     return service, prepared, root
@@ -1581,6 +1712,7 @@ def understand_data(
     *,
     template_id: str,
     mapping: dict[str, Any] | None = None,
+    exclude_columns: Iterable[str] | str | None = None,
     engine_home: str | Path | None = None,
 ) -> dict[str, Any]:
     """Explain every source column and intended figure element before planning.
@@ -1596,6 +1728,7 @@ def understand_data(
         source_path,
         template_id=template_id,
         mapping=mapping,
+        exclude_columns=exclude_columns,
         engine_home=engine_home,
     )
     proposal = _proposal_for_prepared(
@@ -2098,9 +2231,12 @@ def build_plan(
     intent: str = "",
     x_title: str | None = None,
     y_title: str | None = None,
+    y2_title: str | None = None,
+    legend_labels: dict[str, str] | None = None,
     palette_id: str | None = None,
     visual_style: dict[str, Any] | None = None,
     mapping: dict[str, Any] | None = None,
+    exclude_columns: Iterable[str] | str | None = None,
     semantic_confirmation: dict[str, Any] | None = None,
     reference_image: str | Path | None = None,
     reference_spec: dict[str, Any] | None = None,
@@ -2130,7 +2266,7 @@ def build_plan(
     registry = TemplateServiceRegistry()
     try:
         service = registry.get(template_id)
-        prepared = _prepare_with_mapping(service, path, mapping)
+        prepared = _prepare_with_mapping(service, path, mapping, exclude_columns=exclude_columns)
     except TemplateServiceError as exc:
         raise EditaPlotError(exc.code, str(exc)) from exc
 
@@ -2141,6 +2277,19 @@ def build_plan(
     )
     worker_mapping = service.worker_mapping(prepared)
     frozen_payload = prepared.payload
+    normalized_legend_labels: dict[str, str] | None = None
+    if legend_labels is not None:
+        if not isinstance(legend_labels, dict) or not all(
+            isinstance(key, str) and isinstance(value, str) for key, value in legend_labels.items()
+        ):
+            raise EditaPlotError(
+                "text_overrides_invalid",
+                "legend_labels must be a JSON object mapping source columns to string labels.",
+            )
+        normalized_legend_labels = dict(legend_labels)
+    if visual_style is not None and not isinstance(visual_style, dict):
+        raise EditaPlotError("visual_style_invalid", "visual_style must be a JSON object.")
+    has_explicit_visual_style = bool(visual_style)
     explicit_visual_tokens = dict(visual_style or {})
     if palette_id is not None:
         existing_palette = explicit_visual_tokens.get("palette_id")
@@ -2149,11 +2298,31 @@ def build_plan(
                 "visual_style_conflict",
                 "palette_id conflicts with visual_style.palette_id.",
             )
-        explicit_visual_tokens["palette_id"] = palette_id
+        if template_id == "xps" or has_explicit_visual_style:
+            explicit_visual_tokens["palette_id"] = palette_id
+    if normalized_legend_labels is not None and isinstance(
+        explicit_visual_tokens.get("legend_labels"), dict
+    ):
+        vs_labels = explicit_visual_tokens["legend_labels"]
+        conflicts = [
+            key
+            for key, value in normalized_legend_labels.items()
+            if key in vs_labels and vs_labels[key] != value
+        ]
+        if conflicts:
+            raise EditaPlotError(
+                "visual_style_conflict",
+                f"legend_labels conflicts with visual_style.legend_labels for {conflicts[0]!r}.",
+                conflicting_keys=conflicts,
+            )
     explicit_visual_report: dict[str, Any] | None = None
-    axis_title_overrides = {
-        key: value for key, value in (("x_title", x_title), ("y_title", y_title)) if value is not None
+    axis_title_overrides: dict[str, Any] = {
+        key: value
+        for key, value in (("x_title", x_title), ("y_title", y_title), ("y2_title", y2_title))
+        if value is not None
     }
+    if normalized_legend_labels is not None:
+        axis_title_overrides["legend_labels"] = normalized_legend_labels
     if axis_title_overrides:
         if template_id == "xps":
             raise EditaPlotError(
@@ -2165,45 +2334,52 @@ def build_plan(
                 frozen_payload,
                 x_title=x_title,
                 y_title=y_title,
+                y2_title=y2_title,
+                legend_labels=normalized_legend_labels,
             )
         except Exception as exc:  # noqa: BLE001 - normalize engine validation errors
             code = getattr(exc, "code", "text_overrides_invalid")
             raise EditaPlotError(code, str(exc)) from exc
     palette_contract: dict[str, Any] = {}
-    if template_id == "xps" and explicit_visual_tokens:
+    manifest_workflow = getattr(service.manifest, "workflow", None)
+    if (template_id == "xps" and explicit_visual_tokens) or (
+        has_explicit_visual_style and manifest_workflow == "scientific_table"
+    ):
         try:
-            from origin_sciplot.xps_visual_style import apply_xps_visual_style
-
-            visual_application = apply_xps_visual_style(
+            if template_id == "xps":
+                from origin_sciplot.xps_visual_style import (
+                    apply_xps_visual_style as apply_visual_style_fn,
+                )
+            else:
+                from origin_sciplot.scientific_visual_style import (
+                    apply_scientific_visual_style as apply_visual_style_fn,
+                )
+            visual_application = apply_visual_style_fn(
                 frozen_payload,
                 explicit_visual_tokens,
                 source="explicit_user",
             )
         except Exception as exc:  # noqa: BLE001 - normalized visual contract error
-            code = getattr(exc, "code", "xps_visual_style_invalid")
-            raise EditaPlotError(code, str(exc)) from exc
+            default_code = (
+                "xps_visual_style_invalid" if template_id == "xps" else "scientific_visual_style_invalid"
+            )
+            raise EditaPlotError(getattr(exc, "code", default_code), str(exc)) from exc
         frozen_payload = visual_application.preparation
         explicit_visual_report = visual_application.report
-        # Freeze and forward the adapter's canonical form (normalised HEX,
-        # numeric values and deterministic key ordering), never the raw CLI
-        # object.  The report hash is computed over this exact representation.
         explicit_visual_tokens = dict(explicit_visual_report["requested_tokens"])
         selected_palette = explicit_visual_tokens.get("palette_id")
         if selected_palette is not None:
             try:
                 palette_contract = palette_to_dict(get_palette(str(selected_palette)))
             except (KeyError, ValueError):
-                # The style report already records a rejected palette and the
-                # retained semantic default; do not mislabel it as applied.
                 palette_contract = {}
-    elif visual_style and template_id != "xps":
+    elif has_explicit_visual_style:
         raise EditaPlotError(
             "visual_style_template_unsupported",
-            "Exact visual_style fields are currently implemented for XPS only; "
-            "use --palette-id for non-XPS templates.",
+            "Exact visual_style fields are supported for XPS and scientific-table templates only.",
             unsupported_fields=sorted(explicit_visual_tokens),
         )
-    if palette_id is not None and template_id != "xps":
+    if palette_id is not None and template_id != "xps" and not has_explicit_visual_style:
         try:
             frozen_payload = apply_scientific_palette_override(
                 frozen_payload,
@@ -2211,7 +2387,7 @@ def build_plan(
             )
             palette_contract = palette_to_dict(get_palette(palette_id))
             # Non-XPS palettes keep using the established palette contract;
-            # do not mislabel them as an XPS exact-visual request.
+            # do not mislabel them as an exact visual-style request.
             explicit_visual_tokens = {}
         except Exception as exc:  # noqa: BLE001 - normalize engine validation errors
             code = getattr(exc, "code", "palette_invalid")
@@ -2239,6 +2415,8 @@ def build_plan(
                 fact[1] = plot_spec.x_title
             elif fact[0] == "Y 轴":
                 fact[1] = plot_spec.y_title
+            elif fact[0] == "右 Y 轴" and getattr(plot_spec, "y2_title", None):
+                fact[1] = plot_spec.y2_title
 
     semantic_contract = _confirm_semantic_proposal(
         semantic_proposal,
@@ -2442,11 +2620,23 @@ def validate_plan(plan: dict[str, Any]) -> None:
     reference_style = plan.get("reference_style")
     visual_style = plan.get("figure_contract", {}).get("visual_style")
     if isinstance(visual_style, dict) and visual_style.get("tokens"):
+        template_id = str(plan.get("template", {}).get("id", ""))
+        is_xps = template_id == "xps"
+        missing_code = (
+            "xps_visual_style_report_missing" if is_xps else "visual_style_report_missing"
+        )
+        mismatch_code = (
+            "xps_visual_style_report_mismatch" if is_xps else "visual_style_report_mismatch"
+        )
         visual_report = visual_style.get("report")
         if not isinstance(visual_report, dict):
             raise EditaPlotError(
-                "xps_visual_style_report_missing",
-                "The render plan has no frozen explicit XPS visual-style report.",
+                missing_code,
+                (
+                    "The render plan has no frozen explicit XPS visual-style report."
+                    if is_xps
+                    else "The render plan has no frozen explicit visual-style report."
+                ),
             )
         report_payload = dict(visual_report)
         report_hash = report_payload.pop("report_hash", None)
@@ -2462,8 +2652,12 @@ def validate_plan(plan: dict[str, Any]) -> None:
             or visual_report.get("output_plan_digest") != expected_output_digest
         ):
             raise EditaPlotError(
-                "xps_visual_style_report_mismatch",
-                "The explicit XPS visual-style report does not match the render plan.",
+                mismatch_code,
+                (
+                    "The explicit XPS visual-style report does not match the render plan."
+                    if is_xps
+                    else "The explicit visual-style report does not match the render plan."
+                ),
             )
     if reference_adaptation is not None:
         if not isinstance(reference_adaptation, dict) or not isinstance(
@@ -2532,39 +2726,51 @@ def build_worker_command(
     mapping = plan["template"].get("worker_mapping")
     if mapping:
         command.extend(("--column-mapping-json", json.dumps(mapping, ensure_ascii=False)))
+    template_id = str(plan["template"]["id"])
     text_overrides = plan.get("figure_contract", {}).get("axis_title_overrides")
     if text_overrides:
         command.extend(("--text-overrides-json", json.dumps(text_overrides, ensure_ascii=False)))
-    palette = plan.get("figure_contract", {}).get("palette")
-    if isinstance(palette, dict) and palette.get("palette_id"):
-        command.extend(("--palette-id", str(palette["palette_id"])))
     visual_style = plan.get("figure_contract", {}).get("visual_style")
     visual_tokens: dict[str, Any] = {}
+    visual_report: Any = None
     if isinstance(visual_style, dict) and isinstance(visual_style.get("tokens"), dict):
         visual_tokens = dict(visual_style["tokens"])
         visual_report = visual_style.get("report")
-        if visual_tokens:
-            if not isinstance(visual_report, dict) or not isinstance(
-                visual_report.get("report_hash"),
-                str,
-            ):
-                raise EditaPlotError(
-                    "xps_visual_style_report_missing",
-                    "The render plan has no frozen explicit XPS visual-style report.",
-                )
-            command.extend(
+    palette = plan.get("figure_contract", {}).get("palette")
+    palette_id_value = (
+        str(palette["palette_id"])
+        if isinstance(palette, dict) and palette.get("palette_id")
+        else None
+    )
+    if palette_id_value and not (template_id != "xps" and "palette_id" in visual_tokens):
+        command.extend(("--palette-id", palette_id_value))
+    if visual_tokens:
+        if not isinstance(visual_report, dict) or not isinstance(
+            visual_report.get("report_hash"),
+            str,
+        ):
+            is_xps = template_id == "xps"
+            raise EditaPlotError(
+                "xps_visual_style_report_missing" if is_xps else "visual_style_report_missing",
                 (
-                    "--visual-style-json",
-                    json.dumps(
-                        {
-                            "tokens": visual_tokens,
-                            "expected_report_hash": visual_report["report_hash"],
-                        },
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                    ),
-                )
+                    "The render plan has no frozen explicit XPS visual-style report."
+                    if is_xps
+                    else "The render plan has no frozen explicit visual-style report."
+                ),
             )
+        command.extend(
+            (
+                "--visual-style-json",
+                json.dumps(
+                    {
+                        "tokens": visual_tokens,
+                        "expected_report_hash": visual_report["report_hash"],
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ),
+            )
+        )
     reference_adaptation = plan.get("reference_adaptation")
     reference_style = plan.get("reference_style")
     if isinstance(reference_adaptation, dict):
@@ -4113,6 +4319,7 @@ def verify_output(path: str | Path) -> dict[str, Any]:
         "font_readback": {"ok": False},
     }
     report_path = expected["origin_verify_report"]
+    exports_payload: Any = None
     if report_path.is_file() and report_path.stat().st_size:
         try:
             report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -4120,6 +4327,7 @@ def verify_output(path: str | Path) -> dict[str, Any]:
             readback_keys = sorted(str(key) for key in report) if isinstance(report, dict) else []
             if isinstance(report, dict):
                 exports = report.get("exports")
+                exports_payload = exports
                 semantic_checks = {
                     "axis_state_present": isinstance(report.get("origin_axis_state"), dict)
                     and bool(report.get("origin_axis_state")),
@@ -4132,6 +4340,21 @@ def verify_output(path: str | Path) -> dict[str, Any]:
                 }
         except (OSError, json.JSONDecodeError):
             readback_valid = False
+
+    svg_file = output / "result.svg"
+    svg_expected = isinstance(exports_payload, dict) and bool(exports_payload.get("svg"))
+    if svg_file.is_file() or svg_expected:
+        svg_exists = svg_file.is_file()
+        svg_size = svg_file.stat().st_size if svg_exists else 0
+        svg_ok = svg_exists and svg_size > 0
+        artifacts["svg"] = {
+            "path": str(svg_file),
+            "exists": svg_exists,
+            "size_bytes": svg_size,
+            "ok": svg_ok,
+        }
+        if svg_expected:
+            all_nonempty = all_nonempty and svg_ok
 
     semantic_pass = (
         semantic_checks["axis_state_present"]

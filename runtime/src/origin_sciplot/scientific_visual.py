@@ -9,12 +9,139 @@ single physical size inherited from one teaching task.
 from __future__ import annotations
 
 import math
+import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 
 from .circular_network_layout import NETWORK_NODE_GROUP_COLORS
 from .palette_catalog import list_palettes
+
+VALID_FONT_FAMILY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _-]{0,63}$")
+ORIGIN_LINE_STYLE_CODES: dict[str, int] = {
+    "solid": 0,
+    "dash": 1,
+    "dot": 2,
+    "dash_dot": 3,
+    "dash_dot_dot": 4,
+    "short_dash": 5,
+    "short_dot": 6,
+    "short_dash_dot": 7,
+}
+ORIGIN_SYMBOL_KIND_CODES: dict[str, int] = {
+    "none": 0,
+    "square": 1,
+    "circle": 2,
+    "triangle_up": 3,
+    "triangle_down": 4,
+    "diamond": 5,
+    "plus": 6,
+    "cross": 7,
+    "asterisk": 8,
+    "hline": 9,
+    "vline": 10,
+    "triangle_left": 15,
+    "triangle_right": 16,
+    "hexagon": 17,
+    "star": 18,
+    "pentagon": 19,
+    "sphere": 20,
+}
+ORIGIN_SYMBOL_INTERIOR_CODES: dict[str, int] = {
+    "solid": 0,
+    "open": 1,
+    "dot": 2,
+    "hollow": 3,
+}
+ORIGIN_TICK_DIRECTION_CODES: dict[str, tuple[int, int]] = {
+    "none": (0, 0),
+    "in": (5, 1),
+    "out": (10, 2),
+    "both": (15, 3),
+}
+LEGEND_POSITIONS: tuple[str, ...] = (
+    "adaptive",
+    "outside_right",
+    "inside_top_left",
+    "inside_top_right",
+    "inside_bottom_left",
+    "inside_bottom_right",
+    "inside_center_right",
+    "top",
+    "none",
+)
+
+_SAFE_ORIGIN_ESCAPE_RE = re.compile(r"\\([-+])\(([^()\r\n\\]+)\)")
+_UNICODE_SUP_MAP = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-")
+_UNICODE_SUB_MAP = str.maketrans("₀₁₂₃₄₅₆₇₈₉₊₋", "0123456789+-")
+_UNICODE_SUP_RUN_RE = re.compile(r"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+")
+_UNICODE_SUB_RUN_RE = re.compile(r"[₀₁₂₃₄₅₆₇₈₉₊₋]+")
+
+ADAPTIVE_STYLE_OPTIONAL_DEFAULTS: dict[str, object] = {
+    "legend_visible": None,
+    "legend_frame": False,
+    "legend_position": "adaptive",
+    "legend_columns": 1,
+    "tick_direction": None,
+    "top_ticks": False,
+    "right_ticks": None,
+    "x_minor_ticks": None,
+    "y_minor_ticks": None,
+    "y2_minor_ticks": None,
+    "transparent_background": False,
+    "export_svg": False,
+}
+
+
+def validate_display_label(text: str, *, field: str = "label") -> str:
+    """Validate one single-line display label allowing only safe sub/superscripts."""
+    if not isinstance(text, str):
+        raise ValueError(f"{field} must be a string.")
+    if any(ord(character) < 32 for character in text):
+        raise ValueError(f"{field} must be one non-empty line of text.")
+    cleaned = text.strip()
+    if not cleaned:
+        raise ValueError(f"{field} must be one non-empty line of text.")
+    if len(cleaned) > 120:
+        raise ValueError(f"{field} must not exceed 120 characters.")
+    if "%(" in cleaned or "$(" in cleaned:
+        raise ValueError(f"{field} must not contain LabTalk substitution sequences.")
+    stripped = _SAFE_ORIGIN_ESCAPE_RE.sub("", cleaned)
+    if "\\" in stripped:
+        raise ValueError(
+            f"{field} contains an unsupported escape sequence; only \\-(...) and \\+(...) are allowed."
+        )
+    return cleaned
+
+
+def origin_label_to_matplotlib(text: str) -> str:
+    """Translate safe Origin sub/superscripts and Unicode scripts for Matplotlib."""
+
+    def _escape_math(content: str) -> str:
+        return content.replace("\\", "").replace("$", "").replace("{", "(").replace("}", ")").replace(
+            " ", r"\ "
+        )
+
+    def _replace_escape(match: re.Match[str]) -> str:
+        sign, content = match.group(1), _escape_math(match.group(2))
+        op = "_" if sign == "-" else "^"
+        return rf"${op}{{\mathrm{{{content}}}}}$"
+
+    rendered = _SAFE_ORIGIN_ESCAPE_RE.sub(_replace_escape, text)
+    rendered = _UNICODE_SUP_RUN_RE.sub(
+        lambda m: rf"$^{{{m.group(0).translate(_UNICODE_SUP_MAP)}}}$",
+        rendered,
+    )
+    rendered = _UNICODE_SUB_RUN_RE.sub(
+        lambda m: rf"$_{{{m.group(0).translate(_UNICODE_SUB_MAP)}}}$",
+        rendered,
+    )
+    return rendered
+
+
+def strip_origin_label_markup(text: str) -> str:
+    """Return visible characters without Origin \\-(...)/\\+(...) markup."""
+    return _SAFE_ORIGIN_ESCAPE_RE.sub(r"\2", text)
 
 PALETTES: dict[str, tuple[str, ...]] = {
     # Independent comparisons: neutral baseline, restrained teal, coral signal.
@@ -198,6 +325,11 @@ PALETTES: dict[str, tuple[str, ...]] = {
 # palettes above remain available for signed effects, heatmaps, and other
 # routes where colour meaning must not be replaced by a cosmetic override.
 PALETTES.update({palette.palette_id: palette.colors for palette in list_palettes()})
+_CATALOG_FOREGROUND_PALETTES: dict[str, tuple[str, ...]] = {
+    palette.palette_id: foreground if len(foreground) >= 2 else palette.colors
+    for palette in list_palettes()
+    for foreground in (tuple(c for c in palette.colors if c != palette.background),)
+}
 
 
 @dataclass(frozen=True)
@@ -232,9 +364,25 @@ class AdaptiveOriginStyle:
     inset_axis_title_size_pt: float = 15.0
     inset_tick_label_size_pt: float = 13.0
     inset_frame_line_width_pt: float = 1.3
+    legend_visible: bool | None = None
+    legend_frame: bool = False
+    legend_position: str = "adaptive"
+    legend_columns: int = 1
+    tick_direction: str | None = None
+    top_ticks: bool = False
+    right_ticks: bool | None = None
+    x_minor_ticks: int | None = None
+    y_minor_ticks: int | None = None
+    y2_minor_ticks: int | None = None
+    transparent_background: bool = False
+    export_svg: bool = False
 
-    def to_dict(self) -> dict[str, float | int | str]:
-        return asdict(self)
+    def to_dict(self) -> dict[str, float | int | str | bool | None]:
+        payload = asdict(self)
+        for key, default in ADAPTIVE_STYLE_OPTIONAL_DEFAULTS.items():
+            if payload.get(key) == default:
+                payload.pop(key, None)
+        return payload
 
 
 def palette_colors(name: str) -> tuple[str, ...]:
@@ -244,19 +392,19 @@ def palette_colors(name: str) -> tuple[str, ...]:
         raise ValueError(f"Unknown scientific palette: {name}") from exc
 
 
+def _hex_to_rgb(value: str) -> tuple[int, int, int]:
+    text = value.lstrip("#")
+    if len(text) != 6:
+        raise ValueError(f"Expected a six-digit hex color, got {value!r}")
+    return (int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
+
+
 def interpolate_hex_colors(start: str, end: str, count: int) -> tuple[str, ...]:
     """Return a deterministic same-family color ramp with ``count`` entries."""
     if count < 1:
         raise ValueError("Color ramp count must be positive")
-
-    def _rgb(value: str) -> tuple[int, int, int]:
-        text = value.lstrip("#")
-        if len(text) != 6:
-            raise ValueError(f"Expected a six-digit hex color, got {value!r}")
-        return tuple(int(text[index : index + 2], 16) for index in (0, 2, 4))
-
-    start_rgb = _rgb(start)
-    end_rgb = _rgb(end)
+    start_rgb = _hex_to_rgb(start)
+    end_rgb = _hex_to_rgb(end)
     if count == 1:
         return (f"#{start_rgb[0]:02X}{start_rgb[1]:02X}{start_rgb[2]:02X}",)
     colors: list[str] = []
@@ -270,19 +418,38 @@ def interpolate_hex_colors(start: str, end: str, count: int) -> tuple[str, ...]:
     return tuple(colors)
 
 
+def _interpolate_multi_stop_hex_colors(stops: tuple[str, ...], count: int) -> tuple[str, ...]:
+    """Piecewise-interpolate across all color stops without dropping middle hues."""
+    rgbs = [_hex_to_rgb(stop) for stop in stops]
+    if count == 1 or len(rgbs) == 1:
+        return (f"#{rgbs[0][0]:02X}{rgbs[0][1]:02X}{rgbs[0][2]:02X}",) * count
+    last_segment = len(rgbs) - 2
+    colors: list[str] = []
+    for index in range(count):
+        position = index * (len(rgbs) - 1) / (count - 1)
+        lower = min(last_segment, int(math.floor(position)))
+        fraction = position - lower
+        rgb = tuple(
+            round(source + (target - source) * fraction)
+            for source, target in zip(rgbs[lower], rgbs[lower + 1], strict=True)
+        )
+        colors.append(f"#{rgb[0]:02X}{rgb[1]:02X}{rgb[2]:02X}")
+    return tuple(colors)
+
+
 def series_palette_colors(name: str, count: int) -> tuple[str, ...]:
     """Resolve a non-cycling palette for the visible series count."""
 
     if count < 1:
         raise ValueError("Series count must be positive")
-    colors = palette_colors(name)
+    colors = _CATALOG_FOREGROUND_PALETTES.get(name) or palette_colors(name)
     if count <= len(colors):
         if name == "spectroscopy_temperature" and count > 1:
             indices = [round(index * (len(colors) - 1) / (count - 1)) for index in range(count)]
             return tuple(colors[index] for index in indices)
         return colors[:count]
-    # Extend a family from its endpoints instead of repeating the first colour.
-    return interpolate_hex_colors(colors[0], colors[-1], count)
+    # Piecewise-interpolate across all foreground stops so middle hues stay intact.
+    return _interpolate_multi_stop_hex_colors(colors, count)
 
 
 def signed_effect_colors(values: Iterable[float]) -> tuple[str, ...]:
@@ -307,15 +474,23 @@ def signed_effect_colors(values: Iterable[float]) -> tuple[str, ...]:
     return tuple(colors)
 
 
-def text_span_cm(text: str, size: float, *, bold: bool = False) -> float:
+def text_span_cm(
+    text: str,
+    size: float,
+    *,
+    bold: bool = False,
+    font_family: str = "Arial",
+) -> float:
     """Measure Latin glyphs and reserve full physical ems for wide source text."""
     from matplotlib.font_manager import FontProperties
     from matplotlib.textpath import TextToPath
 
-    properties = FontProperties(family=["Arial", "DejaVu Sans"], size=size,
+    families = list(dict.fromkeys([font_family, "Arial", "DejaVu Sans"]))
+    properties = FontProperties(family=families, size=size,
                                 weight="bold" if bold else "normal")
+    plain = strip_origin_label_markup(text)
     widths = []
-    for line in text.splitlines() or [""]:
+    for line in plain.splitlines() or [""]:
         wide = sum(unicodedata.east_asian_width(char) in {"W", "F"} for char in line)
         regular_text = "".join(char for char in line if unicodedata.east_asian_width(char) not in {"W", "F"})
         width = TextToPath().get_text_width_height_descent(regular_text, properties, ismath=False)[0]
@@ -769,11 +944,22 @@ def resolve_adaptive_style(
 
 
 __all__ = [
+    "ADAPTIVE_STYLE_OPTIONAL_DEFAULTS",
     "AdaptiveOriginStyle",
+    "LEGEND_POSITIONS",
+    "ORIGIN_LINE_STYLE_CODES",
+    "ORIGIN_SYMBOL_INTERIOR_CODES",
+    "ORIGIN_SYMBOL_KIND_CODES",
+    "ORIGIN_TICK_DIRECTION_CODES",
     "PALETTES",
+    "VALID_FONT_FAMILY_RE",
     "interpolate_hex_colors",
+    "origin_label_to_matplotlib",
     "palette_colors",
-    "series_palette_colors",
     "resolve_adaptive_style",
+    "series_palette_colors",
     "signed_effect_colors",
+    "strip_origin_label_markup",
+    "text_span_cm",
+    "validate_display_label",
 ]

@@ -24,7 +24,11 @@ from origin_sciplot.origin_backend.export_utils import export_graph
 from origin_sciplot.origin_backend.safe_errors import OriginDrawError
 from origin_sciplot.origin_backend.session import OriginSession
 from origin_sciplot.origin_backend.verify_utils import (
+    apply_transparent_background,
+    labtalk_font_expr,
+    origin_font_code,
     require_nonempty,
+    verify_background_state,
     verify_page_and_layer,
     verify_plot_color,
     verify_plot_line_widths,
@@ -166,10 +170,11 @@ def _style_axis(
     layer.set_float(f"{axis_name}.ticklength", style.major_tick_length_pt)
     layer.set_float(f"{axis_name}.mticklength", style.minor_tick_length_pt)
     layer.set_float(f"{axis_name}.label.pt", style.tick_label_size_pt)
+    font_expr = labtalk_font_expr(style.font_family)
     layer.obj.LT_execute(
-        f"layer.{axis_name}.label.font=font({style.font_family});"
-        "layer.{axis_name}.label.color=color(black);".replace("{axis_name}", axis_name)
-        + f"layer.{axis_name}.label.pt={style.tick_label_size_pt};"
+        f"layer.{axis_name}.label.font={font_expr};"
+        f"layer.{axis_name}.label.color=color(black);"
+        f"layer.{axis_name}.label.pt={style.tick_label_size_pt};"
     )
 
 
@@ -406,9 +411,7 @@ def _verify_axis_contract(
         if abs(float(state[prop]) - expected) > 1e-6:
             raise OriginDrawError(f"Origin axis verification failed: {prop}={state[prop]}")
     if op is not None:
-        expected_font = int(
-            round(float(op.lt_float(f"font({style.font_family})")))
-        )
+        expected_font = origin_font_code(op, style.font_family)
         state["font_code_expected"] = expected_font
         for prop in ("x.label.font", "y.label.font"):
             if int(round(float(state[prop]))) != expected_font:
@@ -517,7 +520,7 @@ def _style_legend(
     _style_label(legend, style.legend_size_pt, bold=True)
     legend.set_int("showframe", int(visual.legend_frame))
     layer.obj.LT_execute(
-        f"legend.font=font({style.font_family});legend.color=color(black);legend.bold=1;"
+        f"legend.font={labtalk_font_expr(style.font_family)};legend.color=color(black);legend.bold=1;"
     )
     if visual.legend_position == "outside_right":
         op.lt_exec("doc -uw;")
@@ -780,9 +783,10 @@ def _build_origin_graph(
     _style_label(y_title, style.axis_title_size_pt, bold=True)
     x_title.text = r"\b(Binding Energy (eV))"
     y_title.text = r"\b(Intensity (a.u.))"
+    title_font_expr = labtalk_font_expr(style.font_family)
     layer.obj.LT_execute(
-        f"xb.font=font({style.font_family});xb.color=color(black);xb.bold=1;"
-        f"yl.font=font({style.font_family});yl.color=color(black);yl.bold=1;"
+        f"xb.font={title_font_expr};xb.color=color(black);xb.bold=1;"
+        f"yl.font={title_font_expr};yl.color=color(black);yl.bold=1;"
     )
 
     component_legend_entries = [
@@ -805,8 +809,15 @@ def _build_origin_graph(
         preparation,
     )
 
+    transparent = bool(
+        getattr(visual, "transparent_background", False)
+        or getattr(style, "transparent_background", False)
+    )
     graph.activate()
-    graph.set_int("background", op.ocolor("#FFFFFF"))
+    if transparent:
+        apply_transparent_background(graph, [layer])
+    else:
+        graph.set_int("background", op.ocolor("#FFFFFF"))
     _apply_clean_x_axis_format(op, graph)
     _apply_x_axis_contract(layer, -X_FIRST_MAJOR_TICK_EV, style)
     _apply_y_axis_contract(layer)
@@ -859,6 +870,7 @@ def _build_origin_graph(
             fill_plots,
             style.fill_transparency_percent,
         )
+        background_state = verify_background_state(graph, [layer], transparent=transparent)
     except RuntimeError as exc:
         raise OriginDrawError(str(exc)) from exc
 
@@ -880,6 +892,7 @@ def _build_origin_graph(
             "x_actual_step": abs(float(x_limits[2])),
             "origin_output_style": style.to_dict(),
             "origin_axis_state": axis_state,
+            "origin_background_state": background_state,
             "origin_text_state": {
                 **text_state,
                 "font_family_expected": style.font_family,
@@ -923,6 +936,17 @@ def run(
 ) -> dict[str, Any]:
     """Create the editable Origin project and exported images."""
     preparation = _resolve_preparation(frame, output, preparation)
+    visual = preparation.visual_contract
+    style = visual.figure_style
+    transparent = bool(
+        getattr(visual, "transparent_background", False)
+        or getattr(style, "transparent_background", False)
+    )
+    export_svg = bool(
+        getattr(visual, "export_svg", False)
+        or getattr(style, "export_svg", False)
+    )
+    output_svg = getattr(output, "result_svg", output.output_dir / "result.svg") if export_svg else None
     with OriginSession(keep_open=keep_origin_open) as session:
         op = session.op
         if op is None or session.environment is None:
@@ -935,6 +959,8 @@ def run(
             output.result_png,
             output.result_pdf,
             output.result_tif,
+            transparent_background=transparent,
+            output_svg=output_svg,
         )
         verify_report["exports"] = exports
         write_json(
@@ -946,7 +972,7 @@ def run(
             },
         )
         write_json(output.origin_verify_report, verify_report)
-        return {
+        payload: dict[str, Any] = {
             "opju": str(output.result_opju),
             "png": str(output.result_png),
             "pdf": str(output.result_pdf),
@@ -954,3 +980,6 @@ def run(
             "origin_version": session.environment.origin_version,
             "verify": verify_report,
         }
+        if output_svg is not None and exports.get("svg"):
+            payload["svg"] = str(output_svg)
+        return payload

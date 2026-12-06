@@ -60,7 +60,10 @@ from .scientific_renderer import (
 from .session import OriginSession
 from .verify_utils import (
     LAYER_GEOMETRY_TOLERANCE_PERCENT,
+    apply_transparent_background,
+    labtalk_font_expr,
     require_nonempty,
+    verify_background_state,
     verify_page_and_layer,
     verify_plot_color,
     verify_plot_line_widths,
@@ -759,7 +762,7 @@ def _build_grouped_box_graph(
     graph.set_int("background", op.ocolor("#FFFFFF"))
     layer.rescale()
     _style_evidence_axes(op, layer, preparation, x_numeric=False, y_numeric=True)
-    font_code = int(round(float(op.lt_float(f"font({style.font_family})"))))
+    font_code = _origin_font_code(op, style.font_family)
     layer.set_int("x.label.font", font_code)
     layer.set_int("y.label.font", font_code)
     layer.axis("x").set_limits(0.5, len(columns) + 0.5, 1.0)
@@ -2809,7 +2812,7 @@ def _position_shap_spectrum(
         "spectrum1.labels.numdisp=6;spectrum1.labels.cusfmt$=\" \";"
         f"spectrum1.labels.fsize={style.tick_label_size_pt:g};"
         "spectrum1.labels.bold=0;"
-        f"spectrum1.labels.font=font({style.font_family});"
+        f"spectrum1.labels.font={labtalk_font_expr(style.font_family)};"
         "spectrum1.barthick=100;doc -uw;"
     ):
         raise OriginDrawError("Origin could not style the associated SHAP Spectrum1 object.")
@@ -3735,6 +3738,17 @@ def _build_origin_graph(
     else:  # pragma: no cover - protected by preparation validation
         raise OriginDrawError(f"Unsupported evidence plot kind: {kind}")
 
+    style = _figure_style(preparation)
+    transparent = bool(getattr(style, "transparent_background", False))
+    layers = [graph[idx] for idx in range(len(graph))] if hasattr(graph, "__len__") else [graph[0]]
+    if transparent:
+        apply_transparent_background(graph, layers)
+        op.lt_exec("doc -uw;")
+    try:
+        background_state = verify_background_state(graph, layers, transparent=transparent)
+    except RuntimeError as exc:
+        raise OriginDrawError(str(exc)) from exc
+
     output.result_opju.unlink(missing_ok=True)
     if not op.save(str(output.result_opju)):
         raise OriginDrawError("Origin did not save result.opju")
@@ -3746,6 +3760,7 @@ def _build_origin_graph(
         "plot_spec": asdict(preparation.plot_spec),
         "source_sha256": preparation.source_sha256,
         "source_columns": list(preparation.source_columns),
+        "origin_background_state": background_state,
         "source_data_modified": False,
     }
 
@@ -3760,6 +3775,13 @@ def run_evidence_template(
     preparation: ScientificPreparation | None = None,
 ) -> dict[str, Any]:
     resolved = _resolve_preparation(manifest, frame, output, preparation)
+    style = _figure_style(resolved)
+    transparent = bool(getattr(style, "transparent_background", False))
+    output_svg = (
+        getattr(output, "result_svg", output.output_dir / "result.svg")
+        if bool(getattr(style, "export_svg", False))
+        else None
+    )
     with OriginSession(keep_open=keep_origin_open) as session:
         op = session.op
         if op is None or session.environment is None:
@@ -3772,6 +3794,8 @@ def run_evidence_template(
             output.result_png,
             output.result_pdf,
             output.result_tif,
+            transparent_background=transparent,
+            output_svg=output_svg,
         )
         verify_report["exports"] = exports
         if resolved.plot_spec.plot_kind == "event_raster":
@@ -3795,13 +3819,16 @@ def run_evidence_template(
             },
         )
         logger.write("Evidence-first Origin graph verified and exported")
-    return {
+    payload: dict[str, Any] = {
         "opju": str(output.result_opju),
         "png": str(output.result_png),
         "pdf": str(output.result_pdf),
         "tif": str(output.result_tif),
         "verify": verify_report,
     }
+    if output_svg is not None and exports.get("svg"):
+        payload["svg"] = str(output_svg)
+    return payload
 
 
 __all__ = ["run_evidence_template"]

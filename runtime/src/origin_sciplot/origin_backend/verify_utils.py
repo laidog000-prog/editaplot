@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +17,24 @@ from .safe_errors import OriginGeometryError
 # change.
 PAGE_SIZE_TOLERANCE_CM = 0.03
 LAYER_GEOMETRY_TOLERANCE_PERCENT = 0.03
+VALID_FONT_FAMILY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _-]{0,63}$")
+
+
+def labtalk_font_expr(font_family: str) -> str:
+    """Return a safe LabTalk ``font(...)`` expression, quoting names with spaces."""
+    if not isinstance(font_family, str) or VALID_FONT_FAMILY_RE.fullmatch(font_family) is None:
+        raise ValueError(f"Unsupported Origin font family: {font_family!r}")
+    if " " in font_family:
+        return f'font("{font_family}")'
+    return f"font({font_family})"
+
+
+def origin_font_code(op: Any, font_family: str) -> int:
+    """Resolve and validate a positive Origin font code for ``font_family``."""
+    raw = float(op.lt_float(labtalk_font_expr(font_family)))
+    if not math.isfinite(raw) or int(round(raw)) <= 0:
+        raise RuntimeError(f"Origin could not resolve font family {font_family!r}: {raw!r}")
+    return int(round(raw))
 
 
 class NativePlotReference:
@@ -198,7 +216,7 @@ def verify_text_fonts(
     and verified separately, especially after a dataset-backed axis label is
     rebound with ``axis -ps``.
     """
-    expected = int(round(float(op.lt_float(f"font({font_family})"))))
+    expected = origin_font_code(op, font_family)
     state: dict[str, int | str] = {
         "font_family_expected": font_family,
         "font_code_expected": expected,
@@ -248,6 +266,79 @@ def verify_plot_line_widths(
                 f"expected {expected_points:g} pt"
             )
     return state
+
+
+def verify_plot_line_style(
+    op: Any,
+    plot: Any,
+    expected_line_style: int,
+    *,
+    variable_name: str,
+) -> float:
+    """Read back a DataPlot line dash style via LabTalk ``get -d``."""
+    actual = _read_plot_option(op, plot, "-d", variable_name)
+    if abs(actual - float(expected_line_style)) > 0.05:
+        raise RuntimeError(
+            f"Origin plot line style verification failed: {actual:g}, expected {expected_line_style}"
+        )
+    return actual
+
+
+def verify_plot_y_axis(
+    op: Any,
+    plot: Any,
+    expected_axis: str,
+    *,
+    variable_name: str,
+) -> int:
+    """Read back DataPlot Y-axis assignment via LabTalk ``get -ay`` (1=left, 2=right)."""
+    if expected_axis not in {"left", "right"}:
+        raise ValueError(f"Unsupported plot axis name: {expected_axis!r}")
+    expected_code = 2 if expected_axis == "right" else 1
+    actual = int(round(_read_plot_option(op, plot, "-ay", variable_name)))
+    if actual != expected_code:
+        raise RuntimeError(
+            f"Origin plot Y-axis verification failed: got {actual}, "
+            f"expected {expected_code} ({expected_axis})"
+        )
+    return actual
+
+
+def apply_transparent_background(graph: Any, layers: Sequence[Any]) -> None:
+    """Clear GraphPage BaseColor and every GraphLayer background color for transparent export."""
+    graph.activate()
+    graph.set_int("BaseColor", 0)
+    for layer in layers:
+        if layer is not None:
+            layer.set_int("color", 0)
+
+
+def verify_background_state(
+    graph: Any,
+    layers: Sequence[Any],
+    *,
+    transparent: bool,
+) -> dict[str, Any]:
+    """Read back GraphPage BaseColor and GraphLayer color state."""
+    page_base_color = int(graph.get_int("BaseColor")) if hasattr(graph, "get_int") else None
+    layer_colors: list[int | None] = [
+        int(layer.get_int("color")) if (layer is not None and hasattr(layer, "get_int")) else None
+        for layer in layers
+    ]
+    if transparent:
+        if page_base_color != 0:
+            raise RuntimeError(
+                f"Origin transparent page background failed readback: BaseColor={page_base_color}"
+            )
+        if any(color != 0 for color in layer_colors):
+            raise RuntimeError(
+                f"Origin transparent layer background failed readback: layer.color={layer_colors}"
+            )
+    return {
+        "transparent_requested": bool(transparent),
+        "page_base_color": page_base_color,
+        "layer_colors": layer_colors,
+    }
 
 
 def verify_plot_color(

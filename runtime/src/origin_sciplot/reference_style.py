@@ -521,6 +521,7 @@ def apply_reference_style(
         )
 
     tokens = adaptation["style_tokens"]
+    locked = dict(locked_style_tokens or {})
     spec = preparation.plot_spec
     style = spec.display_plan.figure_style
     if style is None:
@@ -568,6 +569,17 @@ def apply_reference_style(
                 reason="explicit_user_palette_has_precedence",
             )
         )
+    elif ("palette_id" in locked or "series_colors" in locked) and (
+        requested_palette != locked.get("palette_id")
+    ):
+        rejected.append(
+            _item(
+                "palette_id",
+                requested_palette,
+                resolved=locked.get("palette_id", "explicit_series_colors"),
+                reason="explicit_user_visual_setting_has_precedence",
+            )
+        )
     else:
         try:
             preparation = apply_scientific_palette_override(
@@ -603,7 +615,16 @@ def apply_reference_style(
         )
 
     requested_weight = str(tokens["line_weight"])
-    if requested_weight == "adaptive":
+    if requested_weight != "adaptive" and "line_width_pt" in locked:
+        rejected.append(
+            _item(
+                "line_weight",
+                requested_weight,
+                resolved=locked["line_width_pt"],
+                reason="explicit_user_visual_setting_has_precedence",
+            )
+        )
+    elif requested_weight == "adaptive":
         retained.append(
             _item(
                 "line_weight",
@@ -688,7 +709,19 @@ def apply_reference_style(
                 implementation="all_source_points_retained",
             )
         )
-    elif requested_density in _MARKER_SIZE_FACTORS and spec.plot_kind in _MARKER_SIZE_PLOT_KINDS:
+    elif requested_density != "adaptive" and "marker_size_pt" in locked:
+        rejected.append(
+            _item(
+                "marker_density",
+                requested_density,
+                resolved=locked["marker_size_pt"],
+                reason="explicit_user_visual_setting_has_precedence",
+            )
+        )
+    elif requested_density in _MARKER_SIZE_FACTORS and (
+        spec.plot_kind in _MARKER_SIZE_PLOT_KINDS
+        or any(item.plot_type == "y" for item in spec.series)
+    ):
         marker_size = round(
             min(14.0, max(2.2, marker_size * _MARKER_SIZE_FACTORS[requested_density])),
             3,
@@ -714,7 +747,16 @@ def apply_reference_style(
         )
 
     requested_fill = str(tokens["fill_transparency"])
-    if spec.plot_kind not in _FILL_PLOT_KINDS:
+    if "fill_transparency_percent" in locked and requested_fill != "adaptive":
+        rejected.append(
+            _item(
+                "fill_transparency",
+                requested_fill,
+                resolved=locked["fill_transparency_percent"],
+                reason="explicit_user_visual_setting_has_precedence",
+            )
+        )
+    elif spec.plot_kind not in _FILL_PLOT_KINDS:
         retained.append(
             _item(
                 "fill_transparency",
@@ -749,7 +791,17 @@ def apply_reference_style(
 
     requested_legend_position = str(tokens["legend_position"])
     verified_legend_position = _verified_legend_position(preparation)
-    if requested_legend_position == verified_legend_position:
+    if "legend_position" in locked or "legend_visible" in locked:
+        fallback_pos = "none" if not locked.get("legend_visible") else "adaptive"
+        rejected.append(
+            _item(
+                "legend_position",
+                requested_legend_position,
+                resolved=locked.get("legend_position", fallback_pos),
+                reason="explicit_user_visual_setting_has_precedence",
+            )
+        )
+    elif requested_legend_position == verified_legend_position:
         retained.append(
             _item(
                 "legend_position",
@@ -769,7 +821,16 @@ def apply_reference_style(
         )
 
     requested_legend_frame = tokens["legend_frame"]
-    if requested_legend_frame is False:
+    if "legend_frame" in locked and requested_legend_frame != locked["legend_frame"]:
+        rejected.append(
+            _item(
+                "legend_frame",
+                requested_legend_frame,
+                resolved=locked["legend_frame"],
+                reason="explicit_user_visual_setting_has_precedence",
+            )
+        )
+    elif requested_legend_frame is False:
         applied.append(
             _item(
                 "legend_frame",

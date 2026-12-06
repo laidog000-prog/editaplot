@@ -26,6 +26,7 @@ _PRIMARY_ROLES = frozenset(
         "x",
         "category",
         "series",
+        "series_right",
         "raw",
         "component",
         "z_real",
@@ -98,9 +99,13 @@ def _source_item_id(index: int) -> str:
     return f"source_{index:03d}"
 
 
-def _element_kind(plot_kind: str, series_role: str) -> str:
+def _element_kind(plot_kind: str, series_role: str, plot_type: str | None = None) -> str:
     if series_role in {"fit", "calculated", "background"}:
         return "line"
+    if series_role == "right_line":
+        return "line_symbol" if plot_type == "y" else "line"
+    if plot_type == "y" and plot_kind in {"line", "line_error"}:
+        return "line_symbol"
     return {
         "scatter": "symbol",
         "flim_phasor": "symbol",
@@ -691,6 +696,7 @@ def _scientific_proposal(prepared: Any) -> SemanticProposal:
                 element_kind=_element_kind(
                     str(spec.plot_kind),
                     series_role,
+                    getattr(series, "plot_type", None),
                 ),
                 data_item_ids=(*anchor_ids, y_binding, *auxiliary),
                 required=True,

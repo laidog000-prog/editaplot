@@ -12,6 +12,7 @@ import json
 import math
 import re
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Literal
@@ -32,7 +33,13 @@ from .flim_phasor import PhasorPlan, build_phasor_plan
 from .heatmap_layout import HeatmapLayoutPlan, heatmap_cell_labels_enabled, resolve_heatmap_layout
 from .palette_catalog import get_palette
 from .scientific_visual import (
-    AdaptiveOriginStyle, resolve_adaptive_style, resolve_signal_stack_style, resolve_time_frequency_style,
+    ADAPTIVE_STYLE_OPTIONAL_DEFAULTS,
+    AdaptiveOriginStyle,
+    resolve_adaptive_style,
+    resolve_signal_stack_style,
+    resolve_time_frequency_style,
+    strip_origin_label_markup,
+    validate_display_label,
 )
 from .signal_stack import SignalStackPlan, build_signal_stack_plan
 from .signal_stack_layout import SignalStackLayout, build_signal_stack_layout
@@ -209,6 +216,12 @@ class ScientificSeries:
     series_role: str = "data"
     paired_with: str | None = None
     display_offset: float = 0.0
+    plot_type: str | None = None
+    line_style: int | None = None
+    symbol_kind: int | None = None
+    symbol_interior: int | None = None
+    marker_size_pt: float | None = None
+    color: str | None = None
 
 
 @dataclass(frozen=True)
@@ -324,8 +337,35 @@ class ScientificPreparation:
         return asdict(self)
 
 
+_SERIES_OPTIONAL_NONE_KEYS = (
+    "plot_type",
+    "line_style",
+    "symbol_kind",
+    "symbol_interior",
+    "marker_size_pt",
+    "color",
+)
+_DEFAULT_LINE_SYMBOL_CYCLE = (2, 1, 5, 3, 4, 18, 15, 16, 17, 19)
+_DEFAULT_RIGHT_LINE_SYMBOLS = (2, 5, 1, 3, 18, 4, 15, 16)
+
+
 def _plot_digest_payload(spec: ScientificPlotSpec) -> dict:
     payload = asdict(spec)
+    for series_key in ("series", "inset_series"):
+        items = payload.get(series_key)
+        if isinstance(items, (list, tuple)):
+            for item in items:
+                if isinstance(item, dict):
+                    for field in _SERIES_OPTIONAL_NONE_KEYS:
+                        if item.get(field) is None:
+                            item.pop(field, None)
+    display_plan = payload.get("display_plan")
+    if isinstance(display_plan, dict):
+        figure_style = display_plan.get("figure_style")
+        if isinstance(figure_style, dict):
+            for field, default in ADAPTIVE_STYLE_OPTIONAL_DEFAULTS.items():
+                if figure_style.get(field) == default:
+                    figure_style.pop(field, None)
     if spec.shap_dashboard is None:
         payload.pop("shap_dashboard")
     if spec.phasor_plan is None:
@@ -369,33 +409,70 @@ def apply_scientific_text_overrides(
     *,
     x_title: str | None = None,
     y_title: str | None = None,
+    y2_title: str | None = None,
+    legend_labels: Mapping[str, str] | None = None,
 ) -> ScientificPreparation:
-    """Freeze user-confirmed axis wording without changing the source table.
+    """Freeze user-confirmed axis and legend wording without changing the source table.
 
-    Category and subgroup labels remain source-bound.  Only explicit X/Y title
-    overrides are accepted, and the resulting text is included in the shared
+    Category and subgroup labels remain source-bound.  Explicit axis-title and
+    display-only legend-label overrides are validated and included in the shared
     preview/Origin plan digest.
     """
 
-    def normalized(value: str | None, field: str, fallback: str) -> str:
+    def normalized(value: str | None, field: str, fallback: str, *, code_prefix: str = "axis_title") -> str:
         if value is None:
             return fallback
-        text = str(value).strip()
-        if not text or any(character in text for character in "\r\n\x00"):
+        if not isinstance(value, str):
+            raise ScientificWorkflowError(f"{code_prefix}_invalid", f"{field} must be one non-empty line.")
+        if len(value.strip()) > 120:
             raise ScientificWorkflowError(
-                "axis_title_invalid",
-                f"{field} must be one non-empty line of text.",
-            )
-        if len(text) > 120:
-            raise ScientificWorkflowError(
-                "axis_title_too_long",
+                f"{code_prefix}_too_long",
                 f"{field} must not exceed 120 characters.",
             )
-        return text
+        try:
+            return validate_display_label(value, field=field)
+        except ValueError as exc:
+            raise ScientificWorkflowError(f"{code_prefix}_invalid", str(exc)) from exc
 
     spec = preparation.plot_spec
     resolved_x_title = normalized(x_title, "X axis title", spec.x_title)
     resolved_y_title = normalized(y_title, "Y axis title", spec.y_title)
+    resolved_y2_title = spec.y2_title
+    if y2_title is not None:
+        if spec.y2_title is None:
+            raise ScientificWorkflowError(
+                "y2_title_unsupported",
+                "Right Y-axis title override requires a dual-Y plot.",
+            )
+        resolved_y2_title = normalized(y2_title, "Right Y axis title", spec.y2_title)
+    resolved_series = spec.series
+    if legend_labels is not None:
+        if not isinstance(legend_labels, Mapping):
+            raise ScientificWorkflowError(
+                "legend_label_invalid",
+                "legend_labels must map source columns to display labels.",
+            )
+        valid_columns = {item.source_column for item in spec.series}
+        cleaned_labels: dict[str, str] = {}
+        for key, value in legend_labels.items():
+            column = str(key)
+            if column not in valid_columns:
+                raise ScientificWorkflowError(
+                    "legend_label_unknown_column",
+                    f"Unknown visible series column for legend_labels: {column!r}.",
+                )
+            cleaned_labels[column] = normalized(
+                value,
+                f"Legend label for {column}",
+                column,
+                code_prefix="legend_label",
+            )
+        resolved_series = tuple(
+            replace(item, label=cleaned_labels[item.source_column])
+            if item.source_column in cleaned_labels
+            else item
+            for item in spec.series
+        )
     if preparation.template_id == "event_raster":
         try:
             validate_event_time_title(resolved_x_title, spec.event_raster_plan.time_unit)
@@ -429,9 +506,32 @@ def apply_scientific_text_overrides(
         spec,
         x_title=resolved_x_title,
         y_title=resolved_y_title,
+        y2_title=resolved_y2_title,
+        series=resolved_series,
     )
     if overridden == spec:
         return preparation
+    if resolved_series != spec.series:
+        style = overridden.display_plan.figure_style
+        if style is not None and style.profile_name.endswith("-external-legend"):
+            old_len = _legend_label_length(spec.series)
+            new_len = _legend_label_length(resolved_series)
+            min_w = 8.5 if spec.plot_kind in {"bar_error", "horizontal_bar", "radar"} else 6.5
+            delta = max(min_w, min(16.0, 2.5 + new_len * 0.30)) - max(min_w, min(16.0, 2.5 + old_len * 0.30))
+            if abs(delta) > 0.01:
+                left_cm = style.page_width_cm * style.layer_left_percent / 100.0
+                data_cm = style.page_width_cm * style.layer_width_percent / 100.0
+                new_page_w = round(max(12.0, style.page_width_cm + delta), 2)
+                updated_style = replace(
+                    style,
+                    page_width_cm=new_page_w,
+                    layer_left_percent=round(left_cm / new_page_w * 100.0, 2),
+                    layer_width_percent=round(data_cm / new_page_w * 100.0, 2),
+                )
+                overridden = replace(
+                    overridden,
+                    display_plan=replace(overridden.display_plan, figure_style=updated_style),
+                )
     if preparation.template_id == "event_raster":
         layout = build_event_raster_layout(spec.event_raster_plan, resolved_x_title, resolved_y_title,
                                           palette_name=spec.display_plan.figure_style.palette_name)
@@ -464,7 +564,7 @@ def apply_scientific_text_overrides(
     )
 
 
-_PALETTE_OVERRIDE_MODE_BY_TEMPLATE: dict[str, str] = {
+_PALETTE_OVERRIDE_MODE_BY_TEMPLATE: dict[str, str | tuple[str, ...]] = {
     "event_raster": "qualitative",
     "eis": "qualitative",
     "cv": "qualitative",
@@ -480,7 +580,7 @@ _PALETTE_OVERRIDE_MODE_BY_TEMPLATE: dict[str, str] = {
     "circular_network": "qualitative",
     "scatter": "accent",
     "line_error": "qualitative",
-    "trend": "sequential",
+    "trend": ("qualitative", "sequential", "diverging", "accent"),
     "radar": "qualitative",
     "raw_summary": "qualitative",
     "violin": "qualitative",
@@ -494,6 +594,14 @@ _PALETTE_OVERRIDE_MODE_BY_TEMPLATE: dict[str, str] = {
     "trajectory3d": "qualitative",
     "density_ridgeline3d": "qualitative",
 }
+
+
+def _has_redundant_series_encoding(series: tuple[ScientificSeries, ...]) -> bool:
+    if len(series) <= 1:
+        return False
+    line_styles = {item.line_style for item in series if item.line_style is not None}
+    symbol_kinds = {item.symbol_kind for item in series if item.symbol_kind is not None}
+    return len(line_styles) > 1 or len(symbol_kinds) > 1 or any(item.plot_type == "y" for item in series)
 
 
 def apply_scientific_palette_override(
@@ -515,10 +623,11 @@ def apply_scientific_palette_override(
             "palette_override_unsupported",
             f"Template {preparation.template_id} keeps a semantic colour contract.",
         )
-    if required_mode not in palette.allowed_modes:
+    allowed_modes = (required_mode,) if isinstance(required_mode, str) else tuple(required_mode)
+    if not any(mode in palette.allowed_modes for mode in allowed_modes):
         raise ScientificWorkflowError(
             "palette_mode_incompatible",
-            f"Palette {requested} does not support {required_mode} use.",
+            f"Palette {requested} does not support {'/'.join(allowed_modes)} use.",
         )
     spec = preparation.plot_spec
     style = spec.display_plan.figure_style
@@ -537,7 +646,12 @@ def apply_scientific_palette_override(
         category_count = max(1, len(spec.group_order))
     else:
         category_count = len(spec.series)
-    if required_mode == "qualitative" and category_count > palette.max_qualitative_categories:
+    enforce_qualitative_limit = allowed_modes == ("qualitative",) or (
+        "qualitative" in allowed_modes
+        and "sequential" not in palette.allowed_modes
+        and not (preparation.template_id == "trend" and _has_redundant_series_encoding(spec.series))
+    )
+    if enforce_qualitative_limit and category_count > palette.max_qualitative_categories:
         raise ScientificWorkflowError(
             "palette_category_limit_exceeded",
             (
@@ -1258,6 +1372,7 @@ _ROLE_LABELS: dict[str, str] = {
     "density_solid": "Solid density / 实线密度",
     "density_dashed": "Dashed density / 虚线密度",
     "focal_x": "Focal X / 焦点横坐标",
+    "series_right": "Right-Y series / 右轴折线系列",
     "ignored": "忽略",
 }
 
@@ -1371,7 +1486,10 @@ def role_options(template_id: str) -> tuple[tuple[str, str, bool], ...]:
     elif template_id == "decision_curve":
         keys = ("x", "series", "treat_all", "treat_none", "ignored")
         unique = {"x", "treat_all", "treat_none"}
-    elif template_id in {"bar", "horizontal_bar", "stacked_bar"}:
+    elif template_id == "bar":
+        keys = ("category", "series", "error", "series_right", "ignored")
+        unique = {"category"}
+    elif template_id in {"horizontal_bar", "stacked_bar"}:
         keys = ("category", "series", "error", "ignored")
         unique = {"category"}
     elif template_id in _CATEGORY_TABLE_TEMPLATE_IDS:
@@ -1418,6 +1536,16 @@ def mapping_context_options(template_id: str) -> tuple[tuple[str, str], ...]:
         return (("roc", "ROC"), ("pr", "Precision–Recall"))
     if template_id == "pl":
         return (("steady_state", "Steady-state PL"), ("trpl", "TRPL decay"))
+    if template_id == "bar":
+        return (
+            ("default", "分组柱状图"),
+            ("dual_axis_bar_line", "双 Y 轴：左轴柱状 + 右轴折线"),
+        )
+    if template_id == "trend":
+        return (
+            ("default", "折线图 (Line)"),
+            ("line_symbol", "点线图 (Line + Symbol)"),
+        )
     if template_id in {"dsc", "nmr", "ftir", "xps_compare"}:
         return (
             ("overlay", "原始数值直接叠加"),
@@ -3152,8 +3280,27 @@ def _validate_assignment_shape(
         )
         if mode == "precomputed_long":
             mode = "beeswarm_only"
+    elif template_id == "bar":
+        has_right = "series_right" in assignments.values()
+        mode = mapping.plot_mode or ("dual_axis_bar_line" if has_right else "default")
     else:
         mode = mapping.plot_mode or ("nyquist" if template_id == "eis" else "default")
+    if template_id == "bar":
+        has_right = "series_right" in assignments.values()
+        if mode not in {"default", "dual_axis_bar_line"}:
+            raise ScientificWorkflowError(
+                "mapping_plot_mode", "Select default or dual_axis_bar_line mode for bar."
+            )
+        if has_right and mode != "dual_axis_bar_line":
+            raise ScientificWorkflowError(
+                "mapping_plot_mode", "Columns assigned to series_right require dual_axis_bar_line mode."
+            )
+        if mode == "dual_axis_bar_line" and not has_right:
+            raise ScientificWorkflowError(
+                "series_right_missing", "dual_axis_bar_line mode requires at least one series_right column."
+            )
+    if template_id == "trend" and mode not in {"default", "line_symbol"}:
+        raise ScientificWorkflowError("mapping_plot_mode", "Select default or line_symbol mode for trend.")
     if template_id == "xrd" and mode not in {"ordinary_scan", "rietveld_refinement"}:
         raise ScientificWorkflowError(
             "mapping_plot_mode",
@@ -3226,7 +3373,10 @@ def _legend_label_length(series: tuple[ScientificSeries, ...]) -> int:
     """Conservative display-width units, including CJK and error definitions."""
     return max(
         (
-            sum(2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1 for char in item.label)
+            sum(
+                2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1
+                for char in strip_origin_label_markup(item.label)
+            )
             + (8 if item.error_column else 0)
             for item in series
         ),
@@ -3271,6 +3421,7 @@ def _coerced_selected_frame(
     numeric_roles = {
         "x",
         "series",
+        "series_right",
         "observed",
         "calculated",
         "background",
@@ -3512,11 +3663,26 @@ def _build_line_spec(
     template_id: str,
     frame: pd.DataFrame,
     assignments: dict[str, str],
+    *,
+    plot_mode: str = "default",
 ) -> tuple[ScientificPlotSpec, tuple[str, ...]]:
     x_column = _require_one(assignments, "x")
     series_columns = _require_series(assignments)
     _require_points(frame, x_column, series_columns)
-    series = tuple(ScientificSeries(column, column) for column in series_columns)
+    is_trend_line_symbol = template_id == "trend" and plot_mode == "line_symbol"
+    series = tuple(
+        ScientificSeries(
+            column,
+            column,
+            plot_type="y",
+            line_style=0,
+            symbol_kind=_DEFAULT_LINE_SYMBOL_CYCLE[index % len(_DEFAULT_LINE_SYMBOL_CYCLE)],
+            symbol_interior=0,
+        )
+        if is_trend_line_symbol
+        else ScientificSeries(column, column)
+        for index, column in enumerate(series_columns)
+    )
     plot_kind = (
         "scatter"
         if template_id == "scatter"
@@ -3584,7 +3750,7 @@ def _build_line_spec(
             )
     spec = ScientificPlotSpec(
         plot_kind=plot_kind,
-        plot_mode="default",
+        plot_mode="line_symbol" if is_trend_line_symbol else "default",
         x_column=x_column,
         category_column=None,
         series=series,
@@ -4138,10 +4304,18 @@ def _build_error_spec(
     template_id: str,
     frame: pd.DataFrame,
     assignments: dict[str, str],
+    *,
+    plot_mode: str = "default",
 ) -> tuple[ScientificPlotSpec, tuple[str, ...]]:
     category = template_id in _CATEGORY_TABLE_TEMPLATE_IDS
     anchor = _require_one(assignments, "category" if category else "x")
     series_columns = _require_series(assignments)
+    right_columns = (
+        [column for column, role in assignments.items() if role == "series_right"]
+        if template_id == "bar"
+        else []
+    )
+    is_dual_bar_line = template_id == "bar" and bool(right_columns)
     error_columns = [column for column, role in assignments.items() if role == "error"]
     if template_id == "line_error" and not error_columns:
         raise ScientificWorkflowError("error_missing", "A line-with-error plot needs an error column.")
@@ -4195,11 +4369,25 @@ def _build_error_spec(
                 row=index + 2,
             )
         warnings.append("stacked_total_error_explicit")
+    for idx, column in enumerate(right_columns):
+        series_items.append(
+            ScientificSeries(
+                column,
+                column,
+                axis="right",
+                series_role="right_line",
+                plot_type="y",
+                line_style=0,
+                symbol_kind=_DEFAULT_RIGHT_LINE_SYMBOLS[idx % len(_DEFAULT_RIGHT_LINE_SYMBOLS)],
+                symbol_interior=0,
+            )
+        )
     series = tuple(series_items)
+    all_value_columns = [*series_columns, *right_columns]
     _require_points(
         frame,
         None if category else anchor,
-        series_columns,
+        all_value_columns,
         category_column=anchor if category else None,
     )
     if template_id not in {"heatmap", "confusion_matrix"}:
@@ -4209,9 +4397,10 @@ def _build_error_spec(
             warnings.append("series_count_high")
     bar_group_span = 0.8
     bar_inner_width = 0.72
-    if category and len(series) >= 5:
-        bar_group_span = 0.86 if len(series) <= 8 else 0.90
-        bar_inner_width = 0.78 if len(series) <= 8 else 0.80
+    left_count = len(series_columns)
+    if category and left_count >= 5:
+        bar_group_span = 0.86 if left_count <= 8 else 0.90
+        bar_inner_width = 0.78 if left_count <= 8 else 0.80
     if category:
         categories = [str(value) for value in frame[anchor].tolist()]
         if len(categories) > 20 and template_id not in {"heatmap", "confusion_matrix"}:
@@ -4234,9 +4423,19 @@ def _build_error_spec(
     y_title = (
         "Composition (%)"
         if template_id == "percent_stacked_bar"
-        else series[0].label
-        if len(series) == 1
+        else series_columns[0]
+        if len(series_columns) == 1
         else "Value"
+    )
+    right_unit = _common_unit(right_columns) if len(right_columns) > 1 else None
+    y2_title = (
+        right_columns[0]
+        if len(right_columns) == 1
+        else f"Value ({_format_unit(right_unit)})"
+        if right_unit
+        else "Right axis"
+        if right_columns
+        else None
     )
     plot_kinds = {
         "bar": "bar_error",
@@ -4346,12 +4545,23 @@ def _build_error_spec(
         template_id=template_id,
         plot_kind=plot_kind,
         row_count=len(frame),
-        series_count=len(series),
+        series_count=len(series_columns) if is_dual_bar_line else len(series),
         max_label_length=max_label_length,
         max_legend_label_length=_legend_label_length(series),
         category_rotation_deg=category_rotation,
         signed_values=signed_values,
     )
+    if is_dual_bar_line:
+        # Reserve an extra right-Y tick/title gutter before the external legend column.
+        left_cm = style.page_width_cm * style.layer_left_percent / 100.0
+        data_cm = style.page_width_cm * style.layer_width_percent / 100.0
+        new_width = round(style.page_width_cm + 3.2, 2)
+        style = replace(
+            style,
+            page_width_cm=new_width,
+            layer_left_percent=round(left_cm / new_width * 100.0, 2),
+            layer_width_percent=round(data_cm / new_width * 100.0, 2),
+        )
     if template_id == "confusion_matrix":
         x_title = "Predicted class"
         y_title = "Actual class"
@@ -4392,13 +4602,13 @@ def _build_error_spec(
         axis_plan = replace(axis_plan, y_from=0.0, y_to=upper, y_step=step)
     spec = ScientificPlotSpec(
         plot_kind=plot_kind,
-        plot_mode="default",
+        plot_mode="dual_axis_bar_line" if is_dual_bar_line else "default",
         x_column=None if category else anchor,
         category_column=anchor if category else None,
         series=series,
         x_title=x_title,
         y_title=y_title,
-        y2_title=None,
+        y2_title=y2_title,
         x_scale="linear",
         y_scale="linear",
         display_transform="identity",
@@ -6369,8 +6579,8 @@ def _build_plot_spec(
     if template_id == "uv_vis":
         return _build_uv_vis_spec(frame, assignments)
     if template_id in {*_CATEGORY_TABLE_TEMPLATE_IDS, "line_error"}:
-        return _build_error_spec(template_id, frame, assignments)
-    return _build_line_spec(template_id, frame, assignments)
+        return _build_error_spec(template_id, frame, assignments, plot_mode=plot_mode)
+    return _build_line_spec(template_id, frame, assignments, plot_mode=plot_mode)
 
 
 def _automatic_mapping(loaded: LoadedTable, template_id: str) -> _AutoMapping:

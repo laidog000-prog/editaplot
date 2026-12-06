@@ -196,7 +196,9 @@ do not expose the internal pipeline to a beginner.
 
 `understand` is the mandatory pre-plan semantic gate. It classifies every source column, proposes
 visible figure elements and explicitly lists derived helpers and unresolved questions. If a corrected
-column mapping is required, pass the same `--mapping-json` to both `understand` and `plan`. Ask the
+column mapping is required, pass the same `--mapping-json` (which also accepts partial `assignments`,
+`ignored_columns`, or `plot_mode`) and/or `--exclude-columns <col1,col2>` to both `understand` and
+`plan`. Ask the
 user to confirm the short checklist, then pass the exact hash-bound
 `confirmation_payload_template` back as `--semantic-confirmation-json`. A source or mapping change
 invalidates that confirmation.
@@ -284,6 +286,14 @@ confirmed reference approximation is evaluated field by field and may be applied
 template default, or be rejected with a reason. In every mode, keep source values and column roles,
 the high-to-low binding-energy axis, component identity, residual policy, and the verified
 single-region `set_fill_area(..., type=9)` / `-pfm 3` fill route unchanged.
+
+Scientific-table templates also support `--exclude-columns`, `--y2-title`, `--legend-labels-json`
+(`{source_column: display_label}`, display-only), and `--visual-style-json` with verified fields
+including `font_family`, `page_size_cm`, `box_aspect`, `series_colors`, `line_width_pt`,
+`line_style`, `symbol_kind`, `symbol_interior`, `marker_size_pt`, `tick_direction`, `legend_visible`,
+`legend_frame`, `legend_position`, `legend_columns`, `transparent_background`, and `export_svg`
+(emitting an additional `result.svg` when enabled). For grouped bars plus a right-axis curve, assign
+`series_right` columns on `bar` (`plot_mode: "dual_axis_bar_line"`).
 
 ## Timing and stall diagnosis
 

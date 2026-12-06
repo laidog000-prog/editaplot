@@ -463,11 +463,21 @@ class ScientificTemplateService:
                          ("分栏布局合同", spec.shap_dashboard.layout_version),
                          ("双层环图", "外环特征组 / 内环组内特征；共同总贡献分母"))
         else:
-            roles = (
-                ("X", x_value),
-                ("Series", ", ".join(item.source_column for item in spec.series)),
-                ("Error", ", ".join(errors) if errors else "—"),
-            )
+            right_series = [item.source_column for item in spec.series if item.axis == "right"]
+            if self.manifest.id == "bar" and right_series:
+                left_series = [item.source_column for item in spec.series if item.axis != "right"]
+                roles = (
+                    ("X", x_value),
+                    ("Series", ", ".join(left_series) if left_series else "—"),
+                    ("Right-Y Series", ", ".join(right_series)),
+                    ("Error", ", ".join(errors) if errors else "—"),
+                )
+            else:
+                roles = (
+                    ("X", x_value),
+                    ("Series", ", ".join(item.source_column for item in spec.series)),
+                    ("Error", ", ".join(errors) if errors else "—"),
+                )
         return TemplateSummary(
             heading=f"{self.manifest.name} · {spec.plot_mode}",
             facts=facts,

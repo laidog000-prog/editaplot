@@ -16,7 +16,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch, Patch, PathPatch, Rectangle
 from matplotlib.path import Path
 from matplotlib.text import Text
-from matplotlib.ticker import AutoMinorLocator, FixedLocator, MaxNLocator, MultipleLocator
+from matplotlib.ticker import AutoMinorLocator, FixedLocator, MaxNLocator, MultipleLocator, NullLocator
 
 from .circular_network_layout import (
     MAX_NODE_GROUP_COUNT,
@@ -33,6 +33,7 @@ from .event_raster import event_rows_by_condition
 from .scientific_visual import (
     AdaptiveOriginStyle,
     interpolate_hex_colors,
+    origin_label_to_matplotlib,
     palette_colors,
     series_palette_colors,
     signed_effect_colors,
@@ -120,6 +121,37 @@ CIRCULAR_NETWORK_SIGN_LABELS = {
 }
 
 
+_ORIGIN_TO_MPL_LINESTYLE: dict[int, object] = {
+    0: "-",
+    1: "--",
+    2: ":",
+    3: "-.",
+    4: (0, (4, 1.5, 1, 1.5, 1, 1.5)),
+    5: (0, (3, 1.5)),
+    6: (0, (1, 1.5)),
+    7: (0, (3, 1.5, 1, 1.5)),
+}
+_ORIGIN_TO_MPL_MARKER: dict[int, str | None] = {
+    0: None,
+    1: "s",
+    2: "o",
+    3: "^",
+    4: "v",
+    5: "D",
+    6: "+",
+    7: "x",
+    8: "*",
+    9: "_",
+    10: "|",
+    15: "<",
+    16: ">",
+    17: "h",
+    18: "*",
+    19: "p",
+    20: "o",
+}
+
+
 @dataclass(frozen=True)
 class _PreviewStyle:
     height_in: float
@@ -135,6 +167,8 @@ class _PreviewStyle:
     marker_pt: float
     fill_transparency_percent: float
     colors: tuple[str, ...]
+    scale: float
+    origin_style: AdaptiveOriginStyle
 
 
 def _preview_style(figure: Figure) -> _PreviewStyle:
@@ -163,6 +197,8 @@ def _resolved_preview_style(
         marker_pt=marker_size_pt * scale,
         fill_transparency_percent=style.fill_transparency_percent,
         colors=series_palette_colors(style.palette_name, max(1, series_count)),
+        scale=scale,
+        origin_style=style,
     )
 
 
@@ -178,15 +214,8 @@ class ScientificPreviewError(ValueError):
 
 
 def _matplotlib_label(text: str) -> str:
-    """Keep scientific superscripts visible when Matplotlib's Arial lacks the glyph."""
-    replacements = {
-        "⁻¹": r"$^{-1}$",
-        "⁻²": r"$^{-2}$",
-        "⁻³": r"$^{-3}$",
-    }
-    for source, replacement in replacements.items():
-        text = text.replace(source, replacement)
-    return text
+    """Keep scientific sub/superscripts visible across preview fonts."""
+    return origin_label_to_matplotlib(text)
 
 
 def _series_label(series: ScientificSeries) -> str:
@@ -212,10 +241,11 @@ def _new_figure(
         preparation.plot_spec.display_plan.marker_size_pt,
         len(preparation.plot_spec.series),
     )
+    bg_color = "none" if origin_style.transparent_background else "white"
     figure = Figure(
         figsize=(PREVIEW_WIDTH_IN, preview.height_in),
         dpi=100,
-        facecolor="white",
+        facecolor=bg_color,
     )
     setattr(figure, "_origin_sciplot_preview_style", preview)
     left = origin_style.layer_left_percent / 100.0
@@ -227,7 +257,7 @@ def _new_figure(
     if dual_y:
         width = min(width, 0.76)
     geometry = [left, bottom, width, height]
-    axis = figure.add_axes(geometry, facecolor="white")
+    axis = figure.add_axes(geometry, facecolor=bg_color)
     return figure, axis
 
 
@@ -248,7 +278,7 @@ def _new_empty_figure(preparation: ScientificPreparation) -> Figure:
     figure = Figure(
         figsize=(PREVIEW_WIDTH_IN, preview.height_in),
         dpi=100,
-        facecolor="white",
+        facecolor="none" if origin_style.transparent_background else "white",
     )
     setattr(figure, "_origin_sciplot_preview_style", preview)
     return figure
@@ -455,25 +485,38 @@ def _draw_density_ridgeline3d(
 
 def _style_axis(axis: Any, *, right_axis: bool = False) -> None:
     style = _preview_style(axis.figure)
+    origin_style = style.origin_style
+    raw_dir = origin_style.tick_direction or "out"
+    mpl_dir = "inout" if raw_dir == "both" else ("in" if raw_dir == "in" else "out")
+    major_len = 0.0 if raw_dir == "none" else style.major_tick_pt
+    minor_len = 0.0 if raw_dir == "none" else style.minor_tick_pt
+    show_top = False if right_axis else bool(origin_style.top_ticks)
+    show_right = (
+        True
+        if right_axis
+        else (bool(origin_style.right_ticks) if origin_style.right_ticks is not None else False)
+    )
+    if origin_style.transparent_background:
+        axis.set_facecolor("none")
     axis.grid(False)
     axis.tick_params(
         axis="both",
         which="major",
-        direction="out",
-        length=style.major_tick_pt,
+        direction=mpl_dir,
+        length=major_len,
         width=style.frame_line_pt,
         labelsize=style.tick_label_pt,
-        top=False,
-        right=right_axis,
+        top=show_top,
+        right=show_right,
     )
     axis.tick_params(
         axis="both",
         which="minor",
-        direction="out",
-        length=style.minor_tick_pt,
+        direction=mpl_dir,
+        length=minor_len,
         width=style.frame_line_pt,
-        top=False,
-        right=right_axis,
+        top=show_top,
+        right=show_right,
     )
     for spine in axis.spines.values():
         spine.set_visible(True)
@@ -491,12 +534,34 @@ def _error_values(frame: Any, series: ScientificSeries) -> np.ndarray | None:
     return frame[series.error_column].to_numpy(dtype=float, copy=True)
 
 
+def _resolved_series_marker(
+    series: ScientificSeries,
+    color: str,
+    style: _PreviewStyle,
+    *,
+    default_interior: int = 1,
+) -> tuple[str | None, float, str, float]:
+    marker = _ORIGIN_TO_MPL_MARKER.get(
+        series.symbol_kind if series.symbol_kind is not None else 2, "o"
+    )
+    ms = (
+        float(series.marker_size_pt) * style.scale
+        if series.marker_size_pt is not None
+        else style.marker_pt
+    )
+    if series.plot_type in {"y", "s"} and ms <= 0.0:
+        ms = 5.5 * style.scale
+    interior = series.symbol_interior if series.symbol_interior is not None else default_interior
+    mfc = color if interior == 0 else ("none" if interior == 3 else "white")
+    mew = style.frame_line_pt * 0.55
+    return marker, ms, mfc, mew
+
+
 def _draw_line_profiles(axis: Any, frame: Any, preparation: ScientificPreparation) -> Any | None:
     spec = preparation.plot_spec
     style = _preview_style(axis.figure)
     assert spec.x_column is not None
     x = frame[spec.x_column].to_numpy(dtype=float, copy=True)
-    marker_size = style.marker_pt
     right_axis = None
     assignment_roles = dict(preparation.assignments)
     observed_color_index = {
@@ -515,22 +580,66 @@ def _draw_line_profiles(axis: Any, frame: Any, preparation: ScientificPreparatio
             if series.series_role == "fit"
             else observed_color_index.get(series.source_column, index)
         )
-        color = style.colors[color_index % len(style.colors)]
-        line_style = "-"
-        if spec.plot_kind == "decision_curve":
+        color = series.color or style.colors[color_index % len(style.colors)]
+        line_style: object = (
+            _ORIGIN_TO_MPL_LINESTYLE.get(series.line_style, "-")
+            if series.line_style is not None
+            else "-"
+        )
+        if spec.plot_kind == "decision_curve" and series.line_style is None:
             role = assignment_roles.get(series.source_column)
             if role == "treat_all":
-                color = "#6F7478"
+                color = series.color or "#6F7478"
                 line_style = "--"
             elif role == "treat_none":
-                color = "#A7ABAE"
+                color = series.color or "#A7ABAE"
                 line_style = ":"
-        label = "_nolegend_" if series.series_role == "fit" else _series_label(series)
-        if spec.plot_kind in {"scatter", "bland_altman"}:
+        label = "_nolegend_" if series.series_role == "fit" else _matplotlib_label(_series_label(series))
+        marker, marker_size, mfc, mew = _resolved_series_marker(series, color, style)
+        if series.plot_type == "s":
             target.scatter(
                 x,
                 y,
                 s=marker_size**2,
+                marker=marker or "o",
+                facecolors=mfc,
+                edgecolors=color,
+                linewidths=max(mew, 0.7),
+                alpha=0.92,
+                label=label,
+                zorder=3,
+            )
+        elif series.plot_type == "y":
+            target.plot(
+                x,
+                y,
+                color=color,
+                linewidth=style.plot_line_pt,
+                linestyle=line_style,
+                marker=marker if marker_size > 0.0 else None,
+                markersize=marker_size,
+                markerfacecolor=mfc,
+                markeredgecolor=color,
+                markeredgewidth=mew,
+                label=label,
+                zorder=3,
+            )
+        elif series.plot_type == "l":
+            target.plot(
+                x,
+                y,
+                color=color,
+                linewidth=style.plot_line_pt,
+                linestyle=line_style,
+                label=label,
+                zorder=3,
+            )
+        elif spec.plot_kind in {"scatter", "bland_altman"}:
+            target.scatter(
+                x,
+                y,
+                s=marker_size**2,
+                marker=marker or "o",
                 color=color,
                 edgecolors="white",
                 linewidths=max(style.frame_line_pt * 0.55, 0.7),
@@ -543,7 +652,8 @@ def _draw_line_profiles(axis: Any, frame: Any, preparation: ScientificPreparatio
                 x,
                 y,
                 s=marker_size**2,
-                facecolors="white",
+                marker=marker or "o",
+                facecolors=mfc,
                 edgecolors=color,
                 linewidths=max(style.frame_line_pt * 0.72, 0.8),
                 alpha=0.92,
@@ -556,6 +666,7 @@ def _draw_line_profiles(axis: Any, frame: Any, preparation: ScientificPreparatio
                 y,
                 color=color,
                 linewidth=style.plot_line_pt,
+                linestyle=line_style,
                 label=label,
                 zorder=2,
             )
@@ -566,13 +677,14 @@ def _draw_line_profiles(axis: Any, frame: Any, preparation: ScientificPreparatio
                 yerr=_error_values(frame, series),
                 color=color,
                 linewidth=style.plot_line_pt,
+                linestyle=line_style,
                 elinewidth=style.error_bar_pt,
                 capsize=style.marker_pt * 0.65,
                 capthick=style.error_bar_pt,
-                marker="o",
+                marker=marker or "o",
                 markersize=marker_size,
-                markerfacecolor="white",
-                markeredgewidth=style.frame_line_pt * 0.55,
+                markerfacecolor=mfc,
+                markeredgewidth=mew,
                 label=label,
                 zorder=3,
             )
@@ -588,10 +700,11 @@ def _draw_line_profiles(axis: Any, frame: Any, preparation: ScientificPreparatio
                 y,
                 color=color,
                 linewidth=style.plot_line_pt,
-                marker="o" if marker_size > 0.0 else None,
+                linestyle=line_style,
+                marker=marker if marker_size > 0.0 else None,
                 markersize=marker_size,
-                markerfacecolor="white",
-                markeredgewidth=style.frame_line_pt * 0.55,
+                markerfacecolor=mfc,
+                markeredgewidth=mew,
                 alpha=0.66 if spec.plot_kind == "paired_trajectory" else 0.94,
                 label=label,
                 zorder=3,
@@ -829,7 +942,7 @@ def _draw_grouped_box(axis: Any, frame: Any, preparation: ScientificPreparation)
             ha="center",
             va="center",
             fontsize=style.legend_pt * 0.78,
-            fontfamily="Arial",
+            fontfamily=style.origin_style.font_family,
             color="#59636B",
         )
     category_positions: list[float] = []
@@ -937,23 +1050,26 @@ def _draw_xrd_stacked(axis: Any, frame: Any, preparation: ScientificPreparation)
     axis.tick_params(axis="y", which="both", length=0)
 
 
-def _draw_bars(axis: Any, frame: Any, preparation: ScientificPreparation) -> None:
+def _draw_bars(axis: Any, frame: Any, preparation: ScientificPreparation) -> Any | None:
     spec = preparation.plot_spec
     style = _preview_style(axis.figure)
     assert spec.category_column is not None
     categories = [str(item) for item in frame[spec.category_column].tolist()]
     x = np.arange(len(categories), dtype=float)
-    count = len(spec.series)
+    left_indexed = [(idx, s) for idx, s in enumerate(spec.series) if s.axis != "right"]
+    right_indexed = [(idx, s) for idx, s in enumerate(spec.series) if s.axis == "right"]
+    count = len(left_indexed)
     spacing = spec.display_plan.bar_group_span / max(count, 1)
     width = min(spec.display_plan.bar_inner_width / max(count, 1), 0.62)
-    for index, series in enumerate(spec.series):
-        offset = (index - (count - 1) / 2.0) * spacing
+    for bar_pos, (global_idx, series) in enumerate(left_indexed):
+        offset = (bar_pos - (count - 1) / 2.0) * spacing
+        color = series.color or style.colors[global_idx % len(style.colors)]
         axis.bar(
             x + offset,
             series_values(frame, series),
             width=width,
             yerr=_error_values(frame, series),
-            color=style.colors[index % len(style.colors)],
+            color=color,
             alpha=_fill_alpha(style),
             edgecolor="#111111",
             linewidth=style.bar_border_pt,
@@ -962,9 +1078,35 @@ def _draw_bars(axis: Any, frame: Any, preparation: ScientificPreparation) -> Non
                 "capthick": style.error_bar_pt,
                 "capsize": style.marker_pt * 0.60,
             },
-            label=_series_label(series),
+            label=_matplotlib_label(_series_label(series)),
             zorder=3,
         )
+    right_axis = None
+    if right_indexed:
+        right_axis = axis.twinx()
+        _style_axis(right_axis, right_axis=True)
+        for global_idx, series in right_indexed:
+            color = series.color or style.colors[global_idx % len(style.colors)]
+            line_style = _ORIGIN_TO_MPL_LINESTYLE.get(
+                series.line_style if series.line_style is not None else 0, "-"
+            )
+            marker, marker_size, mfc, mew = _resolved_series_marker(
+                series, color, style, default_interior=0
+            )
+            right_axis.plot(
+                x,
+                series_values(frame, series),
+                color=color,
+                linewidth=style.plot_line_pt,
+                linestyle=line_style,
+                marker=None if series.plot_type == "l" else (marker if marker_size > 0.0 else None),
+                markersize=marker_size,
+                markerfacecolor=mfc,
+                markeredgecolor=color,
+                markeredgewidth=mew,
+                label=_matplotlib_label(_series_label(series)),
+                zorder=5,
+            )
     axis.set_xticks(
         x,
         categories,
@@ -972,6 +1114,7 @@ def _draw_bars(axis: Any, frame: Any, preparation: ScientificPreparation) -> Non
         ha="right" if spec.display_plan.category_label_rotation_deg else "center",
     )
     axis.set_xlim(-0.60, max(len(categories) - 0.40, 0.60))
+    return right_axis
 
 
 def _draw_horizontal_bars(axis: Any, frame: Any, preparation: ScientificPreparation) -> None:
@@ -1001,7 +1144,13 @@ def _draw_horizontal_bars(axis: Any, frame: Any, preparation: ScientificPreparat
             series_values(frame, series),
             xerr=_error_values(frame, series),
             height=height,
-            color=(ablation_colors if ablation_colors else style.colors[index % len(style.colors)]),
+            color=(
+                series.color
+                if series.color
+                else ablation_colors
+                if ablation_colors
+                else style.colors[index % len(style.colors)]
+            ),
             alpha=_fill_alpha(style),
             edgecolor="#111111",
             linewidth=style.bar_border_pt,
@@ -1010,7 +1159,7 @@ def _draw_horizontal_bars(axis: Any, frame: Any, preparation: ScientificPreparat
                 "capthick": style.error_bar_pt,
                 "capsize": style.marker_pt * 0.60,
             },
-            label=_series_label(series),
+            label=_matplotlib_label(_series_label(series)),
             zorder=3,
         )
     axis.set_yticks(y, categories)
@@ -1044,11 +1193,11 @@ def _draw_stacked_bars(axis: Any, frame: Any, preparation: ScientificPreparation
             display,
             bottom=bottom,
             width=spec.display_plan.bar_inner_width,
-            color=style.colors[index % len(style.colors)],
+            color=series.color or style.colors[index % len(style.colors)],
             alpha=_fill_alpha(style),
             edgecolor="#111111",
             linewidth=style.bar_border_pt,
-            label=series.label,
+            label=_matplotlib_label(series.label),
             zorder=3,
         )
         bottom += display
@@ -2175,8 +2324,17 @@ def _set_axis_contract(axis: Any, preparation: ScientificPreparation, right_axis
                 axis.xaxis.set_major_locator(FixedLocator(np.power(10.0, exponents)))
     elif plan.x_from is not None and plan.x_to is not None:
         axis.set_xlim(plan.x_from, plan.x_to)
-        axis.xaxis.set_major_locator(MaxNLocator(nbins=6))
-        axis.xaxis.set_minor_locator(AutoMinorLocator(2))
+        if plan.x_step and 2 <= abs(plan.x_to - plan.x_from) / abs(plan.x_step) <= 25:
+            axis.xaxis.set_major_locator(MultipleLocator(abs(plan.x_step)))
+        else:
+            axis.xaxis.set_major_locator(MaxNLocator(nbins=6))
+        x_minor = style.origin_style.x_minor_ticks
+        if x_minor == 0:
+            axis.xaxis.set_minor_locator(NullLocator())
+        elif x_minor is not None and x_minor > 0:
+            axis.xaxis.set_minor_locator(AutoMinorLocator(x_minor + 1))
+        else:
+            axis.xaxis.set_minor_locator(AutoMinorLocator(2))
 
     if spec.plot_kind == "percent_stacked_bar":
         axis.set_ylim(0.0, 100.0)
@@ -2209,18 +2367,44 @@ def _set_axis_contract(axis: Any, preparation: ScientificPreparation, right_axis
                 axis.yaxis.set_major_locator(FixedLocator(np.power(10.0, exponents)))
         else:
             axis.set_ylim(plan.y_from, plan.y_to)
-            axis.yaxis.set_major_locator(MaxNLocator(nbins=6))
-            axis.yaxis.set_minor_locator(AutoMinorLocator(2))
+            if plan.y_step and 2 <= abs(plan.y_to - plan.y_from) / abs(plan.y_step) <= 25:
+                axis.yaxis.set_major_locator(MultipleLocator(abs(plan.y_step)))
+            else:
+                axis.yaxis.set_major_locator(MaxNLocator(nbins=6))
+            y_minor = style.origin_style.y_minor_ticks
+            if y_minor == 0:
+                axis.yaxis.set_minor_locator(NullLocator())
+            elif y_minor is not None and y_minor > 0:
+                axis.yaxis.set_minor_locator(AutoMinorLocator(y_minor + 1))
+            else:
+                axis.yaxis.set_minor_locator(AutoMinorLocator(2))
     if right_axis is not None and plan.y2_from is not None and plan.y2_to is not None:
         right_axis.set_ylim(plan.y2_from, plan.y2_to)
-        right_axis.yaxis.set_major_locator(MaxNLocator(nbins=6))
+        if plan.y2_step and 2 <= abs(plan.y2_to - plan.y2_from) / abs(plan.y2_step) <= 25:
+            right_axis.yaxis.set_major_locator(MultipleLocator(abs(plan.y2_step)))
+        else:
+            right_axis.yaxis.set_major_locator(MaxNLocator(nbins=6))
+        y2_minor = style.origin_style.y2_minor_ticks
+        if y2_minor == 0:
+            right_axis.yaxis.set_minor_locator(NullLocator())
+        elif y2_minor is not None and y2_minor > 0:
+            right_axis.yaxis.set_minor_locator(AutoMinorLocator(y2_minor + 1))
 
 
 def _add_legend(axis: Any, right_axis: Any | None, preparation: ScientificPreparation) -> None:
     if preparation.plot_spec.plot_kind in {"paired_trajectory", "bland_altman", "grouped_box"}:
         return
+    origin_style = preparation.plot_spec.display_plan.figure_style
+    if origin_style is not None and (
+        origin_style.legend_visible is False or origin_style.legend_position == "none"
+    ):
+        return
     visible_series = [series for series in preparation.plot_spec.series if series.series_role != "fit"]
-    needs_legend = len(visible_series) > 1 or any(series.error_kind for series in visible_series)
+    needs_legend = (
+        (origin_style is not None and origin_style.legend_visible is True)
+        or len(visible_series) > 1
+        or any(series.error_kind for series in visible_series)
+    )
     if not needs_legend:
         return
     style = _preview_style(axis.figure)
@@ -2229,28 +2413,56 @@ def _add_legend(axis: Any, right_axis: Any | None, preparation: ScientificPrepar
         right_handles, right_labels = right_axis.get_legend_handles_labels()
         handles.extend(right_handles)
         labels.extend(right_labels)
+    if not handles:
+        return
     external = preparation.plot_spec.plot_kind == "percent_stacked_bar"
-    publication_external = preparation.plot_spec.display_plan.figure_style.profile_name.endswith(
-        "-external-legend"
+    publication_external = bool(
+        origin_style is not None and origin_style.profile_name.endswith("-external-legend")
     )
+    pos = origin_style.legend_position if origin_style is not None else "adaptive"
+    right_anchor = 1.14 if right_axis is not None else 1.03
+    pos_map: dict[str, tuple[str, tuple[float, float] | None]] = {
+        "inside_top_left": ("upper left", None),
+        "inside_top_right": ("upper right", None),
+        "inside_bottom_left": ("lower left", None),
+        "inside_bottom_right": ("lower right", None),
+        "inside_center_right": ("center right", None),
+        "top": ("lower center", (0.5, 1.02)),
+        "outside_right": ("upper left", (right_anchor, 1.0)),
+    }
+    if pos in pos_map:
+        loc, anchor = pos_map[pos]
+    elif publication_external:
+        loc, anchor = "upper left", (right_anchor, 1.0)
+    elif external:
+        loc, anchor = "center left", (right_anchor, 0.5)
+    else:
+        loc, anchor = "best", None
+    frameon = bool(origin_style.legend_frame) if origin_style is not None else False
+    ncols = max(1, int(origin_style.legend_columns)) if origin_style is not None else 1
     legend = axis.legend(
         handles,
         labels,
-        loc="upper left" if publication_external else "center left" if external else "best",
-        bbox_to_anchor=(1.03, 1.0) if publication_external else (1.03, 0.5) if external else None,
-        frameon=False,
+        loc=loc,
+        bbox_to_anchor=anchor,
+        frameon=frameon,
+        ncols=ncols,
         fontsize=style.legend_pt,
         handlelength=1.5,
     )
+    if frameon and origin_style is not None and origin_style.transparent_background:
+        legend.get_frame().set_facecolor("none")
 
 
 def _apply_font_contract(figure: Figure) -> None:
-    """Use Arial unless a CJK label needs the Windows sans-serif fallback."""
+    """Use the frozen figure font unless a CJK label needs Windows fallback."""
+    style = getattr(figure, "_origin_sciplot_preview_style", None)
+    font_family = style.origin_style.font_family if isinstance(style, _PreviewStyle) else "Arial"
     for text in figure.findobj(match=Text):
         if re.search(r"[\u3400-\u9fff]", text.get_text()):
             text.set_fontfamily("Microsoft YaHei")
         else:
-            text.set_fontfamily("Arial")
+            text.set_fontfamily(font_family)
 
 
 def _draw_flim_phasor_preview(axis: Any, frame: Any, preparation: ScientificPreparation) -> None:
@@ -2473,8 +2685,7 @@ def _build_scientific_preview_figure(preparation: ScientificPreparation) -> Figu
         _draw_xrd_stacked(axis, frame, preparation)
         right_axis = None
     elif spec.plot_kind == "bar_error":
-        _draw_bars(axis, frame, preparation)
-        right_axis = None
+        right_axis = _draw_bars(axis, frame, preparation)
     elif spec.plot_kind == "horizontal_bar":
         _draw_horizontal_bars(axis, frame, preparation)
         right_axis = None
@@ -2510,7 +2721,12 @@ def render_scientific_preview_png(preparation: ScientificPreparation) -> bytes:
     figure = _build_scientific_preview_figure(preparation)
     figure.set_dpi(150)
     buffer = io.BytesIO()
-    FigureCanvasAgg(figure).print_png(buffer)
+    origin_style = preparation.plot_spec.display_plan.figure_style
+    if origin_style is not None and origin_style.transparent_background:
+        FigureCanvasAgg(figure)
+        figure.savefig(buffer, format="png", dpi=150, transparent=True)
+    else:
+        FigureCanvasAgg(figure).print_png(buffer)
     return buffer.getvalue()
 
 

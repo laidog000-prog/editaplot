@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from .palette_catalog import get_palette
+from .scientific_visual import VALID_FONT_FAMILY_RE
 from .xps_workflow import (
     XpsPreparation,
     XpsVisualContract,
@@ -31,6 +32,9 @@ XPS_VISUAL_STYLE_KEYS = frozenset(
         "fill_transparency_percent",
         "page_size_cm",
         "legend_visible",
+        "font_family",
+        "transparent_background",
+        "export_svg",
     }
 )
 
@@ -113,6 +117,20 @@ def normalize_xps_visual_tokens(payload: Mapping[str, Any] | None) -> dict[str, 
             "xps_visual_style_invalid",
             "legend_visible must be true or false.",
         )
+    if "font_family" in result:
+        val = result["font_family"]
+        if not isinstance(val, str) or not VALID_FONT_FAMILY_RE.fullmatch(val.strip()):
+            raise XpsVisualStyleError(
+                "xps_visual_style_invalid",
+                "font_family must be a safe font name (e.g. 'Arial' or 'Times New Roman').",
+            )
+        result["font_family"] = val.strip()
+    for bool_key in ("transparent_background", "export_svg"):
+        if bool_key in result and not isinstance(result[bool_key], bool):
+            raise XpsVisualStyleError(
+                "xps_visual_style_invalid",
+                f"{bool_key} must be true or false.",
+            )
     if "series_colors" in result:
         colors = result["series_colors"]
         if not isinstance(colors, Mapping) or not all(
@@ -649,6 +667,59 @@ def apply_xps_visual_style(
                 resolved=visible,
                 reason="exact_user_confirmed_editable_legend_visibility",
                 implementation="legend_show_or_remove_with_readback",
+            )
+        )
+
+    if "font_family" in requested and not is_locked("font_family", requested["font_family"]):
+        font = str(requested["font_family"])
+        visual = replace(
+            visual,
+            font_family=font,
+            figure_style=replace(visual.figure_style, font_family=font),
+        )
+        applied.append(
+            _item(
+                "font_family",
+                font,
+                resolved=font,
+                reason="exact_user_confirmed_font_family",
+                implementation="origin_labtalk_font_and_preview_font",
+            )
+        )
+
+    if "transparent_background" in requested and not is_locked(
+        "transparent_background", requested["transparent_background"]
+    ):
+        transp = bool(requested["transparent_background"])
+        visual = replace(
+            visual,
+            transparent_background=transp,
+            figure_style=replace(visual.figure_style, transparent_background=transp),
+        )
+        applied.append(
+            _item(
+                "transparent_background",
+                transp,
+                resolved=transp,
+                reason="exact_user_confirmed_transparent_background",
+                implementation="origin_basecolor_layer_color_0_and_rgba_export",
+            )
+        )
+
+    if "export_svg" in requested and not is_locked("export_svg", requested["export_svg"]):
+        svg = bool(requested["export_svg"])
+        visual = replace(
+            visual,
+            export_svg=svg,
+            figure_style=replace(visual.figure_style, export_svg=svg),
+        )
+        applied.append(
+            _item(
+                "export_svg",
+                svg,
+                resolved=svg,
+                reason="exact_user_confirmed_svg_export",
+                implementation="origin_expgraph_type_svg",
             )
         )
 

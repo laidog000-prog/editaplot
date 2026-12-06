@@ -111,6 +111,11 @@ def build_parser() -> argparse.ArgumentParser:
     understand_parser.add_argument("input_file")
     understand_parser.add_argument("--template-id", required=True)
     understand_parser.add_argument("--mapping-json", help="Confirmed assignments/context JSON")
+    understand_parser.add_argument(
+        "--exclude-columns",
+        action="append",
+        help="Comma-separated or repeatable column names to mark ignored",
+    )
     understand_parser.add_argument("--output")
     _engine_option(understand_parser)
 
@@ -122,16 +127,26 @@ def build_parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("--intent", default="")
     plan_parser.add_argument("--x-title")
     plan_parser.add_argument("--y-title")
+    plan_parser.add_argument("--y2-title")
+    plan_parser.add_argument(
+        "--legend-labels-json",
+        help="JSON object mapping source columns to display legend labels",
+    )
     plan_parser.add_argument("--palette-id", help="Freeze a compatible palette from `palettes`")
     plan_parser.add_argument(
         "--visual-style-json",
-        help="Confirmed exact XPS visual fields (colors, pt width, transparency, page, legend)",
+        help="Confirmed visual style JSON for XPS or scientific templates",
     )
     plan_parser.add_argument(
         "--target-output",
         default="editable Origin figure and publication exports",
     )
     plan_parser.add_argument("--mapping-json", help="Confirmed assignments/context JSON")
+    plan_parser.add_argument(
+        "--exclude-columns",
+        action="append",
+        help="Comma-separated or repeatable column names to mark ignored",
+    )
     plan_parser.add_argument(
         "--semantic-confirmation-json",
         required=True,
@@ -464,6 +479,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.input_file,
                     template_id=args.template_id,
                     mapping=mapping,
+                    exclude_columns=args.exclude_columns,
                     engine_home=args.engine_home,
                 ),
                 args.output,
@@ -471,6 +487,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "plan":
             _ensure_output_does_not_replace_input(args.input_file, args.output)
             _ensure_output_does_not_replace_input(args.mapping_json, args.output)
+            _ensure_output_does_not_replace_input(args.legend_labels_json, args.output)
             _ensure_output_does_not_replace_input(args.visual_style_json, args.output)
             _ensure_output_does_not_replace_input(
                 args.semantic_confirmation_json,
@@ -484,6 +501,7 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 _ensure_output_does_not_replace_input(reference_input, args.output)
             mapping = load_json(args.mapping_json) if args.mapping_json else None
+            legend_labels = load_json(args.legend_labels_json) if args.legend_labels_json else None
             visual_style = load_json(args.visual_style_json) if args.visual_style_json else None
             semantic_confirmation = load_json(args.semantic_confirmation_json)
             reference_spec = (
@@ -510,9 +528,12 @@ def main(argv: list[str] | None = None) -> int:
                 intent=args.intent,
                 x_title=args.x_title,
                 y_title=args.y_title,
+                y2_title=args.y2_title,
+                legend_labels=legend_labels,
                 palette_id=args.palette_id,
                 visual_style=visual_style,
                 mapping=mapping,
+                exclude_columns=args.exclude_columns,
                 semantic_confirmation=semantic_confirmation,
                 reference_image=args.reference_image,
                 reference_spec=reference_spec,

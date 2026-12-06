@@ -239,9 +239,12 @@ class XpsVisualContract:
     legend_position: XpsLegendPosition = "inside"
     legend_visible: bool = True
     legend_frame: bool = False
+    font_family: str = "Arial"
+    transparent_background: bool = False
+    export_svg: bool = False
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "profile_name": self.profile_name,
             "figure_style": self.figure_style.to_dict(),
             "palette_id": self.palette_id,
@@ -257,6 +260,13 @@ class XpsVisualContract:
             "legend_visible": self.legend_visible,
             "legend_frame": self.legend_frame,
         }
+        if self.font_family != "Arial":
+            payload["font_family"] = self.font_family
+        if self.transparent_background:
+            payload["transparent_background"] = True
+        if self.export_svg:
+            payload["export_svg"] = True
+        return payload
 
 
 def _default_xps_visual_contract(profile: VisualProfile) -> XpsVisualContract:

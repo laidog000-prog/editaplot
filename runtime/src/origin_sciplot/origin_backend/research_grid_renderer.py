@@ -22,7 +22,12 @@ import numpy as np
 from ..research_grid import PhysicalGrid
 from .safe_errors import OriginDrawError
 from .shap_dashboard_renderer import _apply_ramp
-from .verify_utils import LAYER_GEOMETRY_TOLERANCE_PERCENT, verify_text_fonts, verify_text_sizes
+from .verify_utils import (
+    LAYER_GEOMETRY_TOLERANCE_PERCENT,
+    labtalk_font_expr,
+    verify_text_fonts,
+    verify_text_sizes,
+)
 
 
 def _require(condition: bool, message: str) -> None:
@@ -286,7 +291,7 @@ def position_grid_colorbar(
                 "spectrum1.title=0;spectrum1.show=1;spectrum1.attach=1;spectrum1.revorder=1;"
                 "spectrum1.labels.autodisp=0;spectrum1.labels.show=0;"
                 f"spectrum1.labels.fsize={label_size_pt:.17g};spectrum1.labels.bold=0;"
-                f"spectrum1.labels.font=font({font_family});"
+                f"spectrum1.labels.font={labtalk_font_expr(font_family)};"
                 "spectrum1.levels.major=3;spectrum1.levels.type=1;"
                 f"spectrum1.levels.from={lower:.17g};spectrum1.levels.to={upper:.17g};"
                 "spectrum1.levels.inc=0;spectrum1.levels.majorticks=6;spectrum1.levels.minorticks=0;"
@@ -346,7 +351,7 @@ def position_grid_colorbar(
         and 0 < geometry["width_percent"] <= expected["width_percent"],
         "Origin physical-grid colorbar geometry differs from the frozen region.",
     )
-    font_code = float(op.lt_float(f"font({font_family})"))
+    font_code = float(op.lt_float(labtalk_font_expr(font_family)))
     expected_style = {
         "title": 0,
         "show": 1,

@@ -28,6 +28,8 @@ from .template_capabilities import (
     OriginCapability,
 )
 from .verify_utils import (
+    labtalk_font_expr,
+    origin_font_code,
     require_nonempty,
     verify_page_and_layer,
     verify_plot_color,
@@ -538,7 +540,8 @@ def _style_smoke_graph(
     layer.set_int("fixed", SMOKE_STYLE.layer_fixed)
     layer.set_float("factor", SMOKE_STYLE.layer_factor)
 
-    font_code = int(round(float(op.lt_float(f"font({SMOKE_STYLE.font_family})"))))
+    font_code = origin_font_code(op, SMOKE_STYLE.font_family)
+    smoke_font_expr = labtalk_font_expr(SMOKE_STYLE.font_family)
     for axis_name in ("x", "y"):
         layer.set_int(f"{axis_name}.showGrids", 0)
         layer.set_int(f"{axis_name}.showAxes", 3)
@@ -584,10 +587,10 @@ def _style_smoke_graph(
     layer.axis("x").set_limits(0.0, 3.0, 1.0)
     layer.axis("y").set_limits(0.0, 10.0, 2.0)
     if not layer.obj.LT_execute(
-        f"layer.x.label.font=font({SMOKE_STYLE.font_family});"
+        f"layer.x.label.font={smoke_font_expr};"
         f"layer.x.label.color=color(black);"
         f"layer.x.label.pt={SMOKE_STYLE.tick_label_size_pt};"
-        f"layer.y.label.font=font({SMOKE_STYLE.font_family});"
+        f"layer.y.label.font={smoke_font_expr};"
         f"layer.y.label.color=color(black);"
         f"layer.y.label.pt={SMOKE_STYLE.tick_label_size_pt};"
     ):
@@ -619,9 +622,9 @@ def _style_smoke_graph(
     # even when the properties are applied.  The readback gates below are the
     # source of truth.
     layer.obj.LT_execute(
-        f"xb.font=font({SMOKE_STYLE.font_family});xb.bold=1;"
+        f"xb.font={smoke_font_expr};xb.bold=1;"
         f"xb.color=color(black);xb.fsize={SMOKE_STYLE.axis_title_size_pt};"
-        f"yl.font=font({SMOKE_STYLE.font_family});yl.bold=1;"
+        f"yl.font={smoke_font_expr};yl.bold=1;"
         f"yl.color=color(black);yl.fsize={SMOKE_STYLE.axis_title_size_pt};"
     )
 

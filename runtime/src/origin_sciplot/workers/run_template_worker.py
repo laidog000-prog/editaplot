@@ -303,6 +303,33 @@ def _apply_xps_visual_style_request(
     return application.preparation, application.report
 
 
+def _apply_scientific_visual_style_request(
+    preparation: Any,
+    request: dict[str, Any] | None,
+) -> tuple[Any, dict[str, Any] | None]:
+    if request is None:
+        return preparation, None
+    from origin_sciplot.scientific_visual_style import (
+        ScientificVisualStyleError,
+        apply_scientific_visual_style,
+    )
+
+    try:
+        application = apply_scientific_visual_style(
+            preparation,
+            request["tokens"],
+            source="explicit_user",
+        )
+    except ScientificVisualStyleError as exc:
+        raise ScientificWorkflowError(exc.code, str(exc)) from exc
+    if application.report["report_hash"] != request["expected_report_hash"]:
+        raise ScientificWorkflowError(
+            "visual_style_report_mismatch",
+            "The worker visual-style decision differs from the approved plan.",
+        )
+    return application.preparation, application.report
+
+
 def _validate_runner_result(
     manifest: TemplateManifest,
     output: RunOutput,
@@ -328,6 +355,16 @@ def _validate_runner_result(
             raise OriginExportError(f"Template runner reported an unexpected path for {expected.name}")
         try:
             require_nonempty(expected)
+        except RuntimeError as exc:
+            raise OriginExportError(str(exc)) from exc
+
+    reported_svg = result.get("svg")
+    if isinstance(reported_svg, str) and reported_svg.strip():
+        expected_svg = getattr(output, "result_svg", output.output_dir / "result.svg")
+        if Path(reported_svg).resolve() != expected_svg.resolve():
+            raise OriginExportError(f"Template runner reported an unexpected path for {expected_svg.name}")
+        try:
+            require_nonempty(expected_svg)
         except RuntimeError as exc:
             raise OriginExportError(str(exc)) from exc
 
@@ -424,37 +461,69 @@ def _record_reference_style(
         result["verify"]["reference_style"] = report
 
 
+def _record_visual_style(
+    output: RunOutput,
+    result: Any,
+    report: dict[str, Any] | None,
+    *,
+    filename: str,
+    verify_key: str,
+    error_prefix: str,
+    label: str,
+) -> None:
+    if report is None:
+        return
+    write_json(output.output_dir / filename, report)
+    try:
+        verify_report = json.loads(output.origin_verify_report.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise OriginDrawError(
+            f"Origin {label} evidence could not be read",
+            code=f"{error_prefix}_invalid",
+            stage=error_prefix,
+        ) from exc
+    if not isinstance(verify_report, dict):
+        raise OriginDrawError(
+            f"Origin {label} evidence is invalid",
+            code=f"{error_prefix}_invalid",
+            stage=error_prefix,
+        )
+    verify_report[verify_key] = report
+    write_json(output.origin_verify_report, verify_report)
+    if isinstance(result, dict) and isinstance(result.get("verify"), dict):
+        result["verify"][verify_key] = report
+
+
 def _record_xps_visual_style(
     output: RunOutput,
     result: Any,
     report: dict[str, Any] | None,
 ) -> None:
-    """Bind the frozen explicit XPS style decision into render evidence."""
+    _record_visual_style(
+        output,
+        result,
+        report,
+        filename="xps_visual_style_report.json",
+        verify_key="xps_visual_style",
+        error_prefix="xps_visual_style_report",
+        label="XPS visual-style",
+    )
 
-    if report is None:
-        return
-    report_path = output.output_dir / "xps_visual_style_report.json"
-    write_json(report_path, report)
-    try:
-        verify_report = json.loads(
-            output.origin_verify_report.read_text(encoding="utf-8")
-        )
-    except (OSError, json.JSONDecodeError) as exc:
-        raise OriginDrawError(
-            "Origin XPS visual-style evidence could not be read",
-            code="xps_visual_style_report_invalid",
-            stage="xps_visual_style_report",
-        ) from exc
-    if not isinstance(verify_report, dict):
-        raise OriginDrawError(
-            "Origin XPS visual-style evidence is invalid",
-            code="xps_visual_style_report_invalid",
-            stage="xps_visual_style_report",
-        )
-    verify_report["xps_visual_style"] = report
-    write_json(output.origin_verify_report, verify_report)
-    if isinstance(result, dict) and isinstance(result.get("verify"), dict):
-        result["verify"]["xps_visual_style"] = report
+
+def _record_scientific_visual_style(
+    output: RunOutput,
+    result: Any,
+    report: dict[str, Any] | None,
+) -> None:
+    _record_visual_style(
+        output,
+        result,
+        report,
+        filename="visual_style_report.json",
+        verify_key="visual_style",
+        error_prefix="visual_style_report",
+        label="visual-style",
+    )
 
 
 def _summary_text(value: Any) -> str:
@@ -597,7 +666,7 @@ def _compact_runner_result(
 
     payload = {
         key: result[key]
-        for key in ("opju", "png", "pdf", "tif")
+        for key in ("opju", "png", "pdf", "tif", "svg")
         if isinstance(result.get(key), str)
     }
     payload["origin_verify_report"] = str(output.origin_verify_report)
@@ -620,7 +689,7 @@ def _compact_runner_result(
         if isinstance(exports, Mapping):
             export_summary = {
                 key: exports[key]
-                for key in ("opju", "png", "pdf", "tif")
+                for key in ("opju", "png", "pdf", "tif", "svg")
                 if key in exports
                 and (
                     exports[key] is None
@@ -646,6 +715,7 @@ def main(argv: list[str] | None = None) -> int:
     scientific_analysis = None
     reference_style_report: dict[str, Any] | None = None
     xps_visual_style_report: dict[str, Any] | None = None
+    scientific_visual_style_report: dict[str, Any] | None = None
     try:
         render_plan_source = None
         if args.render_plan_file:
@@ -663,18 +733,29 @@ def main(argv: list[str] | None = None) -> int:
         visual_style_request = _parse_visual_style_request(args.visual_style_json)
         column_mapping = None
         scientific_mapping = None
-        scientific_text_overrides: dict[str, str] | None = None
+        scientific_text_overrides: dict[str, Any] | None = None
         if args.text_overrides_json:
             try:
                 payload = json.loads(args.text_overrides_json)
                 if not isinstance(payload, dict):
                     raise TypeError("text overrides must be an object")
-                unknown = set(payload) - {"x_title", "y_title"}
+                unknown = set(payload) - {"x_title", "y_title", "y2_title", "legend_labels"}
                 if unknown:
                     raise ValueError(f"unsupported text override keys: {sorted(unknown)}")
-                scientific_text_overrides = {
-                    str(key): str(value) for key, value in payload.items()
-                }
+                scientific_text_overrides = {}
+                for key in ("x_title", "y_title", "y2_title"):
+                    if key in payload and payload[key] is not None:
+                        if not isinstance(payload[key], str):
+                            raise TypeError(f"{key} must be a string")
+                        scientific_text_overrides[key] = payload[key]
+                if "legend_labels" in payload and payload["legend_labels"] is not None:
+                    raw_labels = payload["legend_labels"]
+                    if not isinstance(raw_labels, dict) or not all(
+                        isinstance(key, str) and isinstance(value, str)
+                        for key, value in raw_labels.items()
+                    ):
+                        raise TypeError("legend_labels must be a string-to-string object")
+                    scientific_text_overrides["legend_labels"] = dict(raw_labels)
             except (TypeError, ValueError, json.JSONDecodeError) as exc:
                 raise ScientificWorkflowError(
                     "text_overrides_invalid",
@@ -792,12 +873,15 @@ def main(argv: list[str] | None = None) -> int:
 
         manifest = _load_template_manifest(selected_template_id)
         if manifest.workflow == "scientific_table":
-            if visual_style_request is not None:
-                raise ScientificWorkflowError(
-                    "visual_style_template_unsupported",
-                    "Exact visual-style JSON is currently implemented for XPS only.",
-                )
-            def analyze_scientific() -> tuple[Any, dict[str, Any] | None]:
+            if args.palette_id and visual_style_request is not None:
+                requested_palette = visual_style_request["tokens"].get("palette_id")
+                if requested_palette not in {None, args.palette_id}:
+                    raise ScientificWorkflowError(
+                        "visual_style_conflict",
+                        "The frozen palette requests conflict.",
+                    )
+
+            def analyze_scientific() -> tuple[Any, dict[str, Any] | None, dict[str, Any] | None]:
                 analysis = prepare_scientific(
                     args.input_csv,
                     manifest.id,
@@ -808,18 +892,32 @@ def main(argv: list[str] | None = None) -> int:
                         analysis,
                         x_title=scientific_text_overrides.get("x_title"),
                         y_title=scientific_text_overrides.get("y_title"),
+                        y2_title=scientific_text_overrides.get("y2_title"),
+                        legend_labels=scientific_text_overrides.get("legend_labels"),
                     )
-                if args.palette_id:
+                visual_report = None
+                if visual_style_request is not None:
+                    analysis, visual_report = _apply_scientific_visual_style_request(
+                        analysis,
+                        visual_style_request,
+                    )
+                    if args.palette_id and visual_style_request["tokens"].get("palette_id") is None:
+                        analysis = apply_scientific_palette_override(
+                            analysis,
+                            palette_id=args.palette_id,
+                        )
+                elif args.palette_id:
                     analysis = apply_scientific_palette_override(
                         analysis,
                         palette_id=args.palette_id,
                     )
-                return _apply_reference_style_request(
+                analysis, reference_report = _apply_reference_style_request(
                     analysis,
                     reference_style_request,
                 )
+                return analysis, visual_report, reference_report
 
-            scientific_analysis, reference_style_report = (
+            scientific_analysis, scientific_visual_style_report, reference_style_report = (
                 _run_data_analysis(
                     analyze_scientific,
                     success_text="数据角色与绘图语义分析完成",
@@ -833,6 +931,11 @@ def main(argv: list[str] | None = None) -> int:
                     reasons=list(scientific_analysis.confirmation_reasons),
                 )
                 return WorkerExitCode.VALIDATION_FAILED
+        elif visual_style_request is not None and manifest.workflow != "xps":
+            raise ScientificWorkflowError(
+                "visual_style_template_unsupported",
+                "Exact visual-style JSON is supported for XPS and scientific-table templates only.",
+            )
         schema = load_schema(manifest.schema_path)
 
         # Keep all read-only plan and data checks in the sandbox. Request the
@@ -883,6 +986,11 @@ def main(argv: list[str] | None = None) -> int:
                         "The scientific analysis changed after preview. Refresh the preview and run again.",
                     )
                     return WorkerExitCode.VALIDATION_FAILED
+                if scientific_visual_style_report is not None:
+                    write_json(
+                        output.output_dir / "visual_style_report.json",
+                        scientific_visual_style_report,
+                    )
                 if reference_style_report is not None:
                     write_json(
                         output.output_dir / "reference_style_report.json",
@@ -950,6 +1058,11 @@ def main(argv: list[str] | None = None) -> int:
                 result_payload,
                 xps_visual_style_report,
             )
+            _record_scientific_visual_style(
+                output,
+                result_payload,
+                scientific_visual_style_report,
+            )
             _record_reference_style(
                 output,
                 result_payload,
@@ -1013,6 +1126,10 @@ def main(argv: list[str] | None = None) -> int:
                         analysis_report,
                     ),
                     "selected_renderer_template_id": selected_renderer_template_id,
+                    "visual_style_summary": _compact_xps_visual_style_payload(
+                        scientific_visual_style_report,
+                        output.output_dir / "visual_style_report.json",
+                    ),
                     "reference_style_summary": _compact_reference_style_payload(
                         reference_style_report,
                         output.output_dir / "reference_style_report.json",

@@ -374,19 +374,57 @@ def test_legacy_palette_flag_conflict_with_visual_palette_is_clear(
     assert not output_path.exists()
 
 
-def test_non_xps_template_rejects_exact_visual_style() -> None:
-    with pytest.raises(EditaPlotError) as caught:
+def test_non_xps_scientific_template_accepts_exact_visual_style_and_rejects_invalid() -> None:
+    baseline = build_plan(
+        XRD_SOURCE,
+        template_id="xrd",
+        claim="The supplied diffraction profiles differ.",
+        evidence_role="comparison",
+        semantic_confirmation=_semantic_confirmation(XRD_SOURCE, "xrd"),
+        engine_home=RUNTIME,
+    )
+    styled = build_plan(
+        XRD_SOURCE,
+        template_id="xrd",
+        claim="The supplied diffraction profiles differ.",
+        evidence_role="comparison",
+        visual_style={"line_width_pt": 2.2, "font_family": "Times New Roman"},
+        semantic_confirmation=_semantic_confirmation(XRD_SOURCE, "xrd"),
+        engine_home=RUNTIME,
+    )
+
+    visual = styled["figure_contract"]["visual_style"]
+    report = visual["report"]
+    assert visual["tokens"] == {
+        "font_family": "Times New Roman",
+        "line_width_pt": 2.2,
+    }
+    assert report["input_plan_digest"] == baseline["template"]["plan_digest"]
+    assert report["output_plan_digest"] == styled["template"]["plan_digest"]
+    assert report["output_plan_digest"] != baseline["template"]["plan_digest"]
+    assert len(report["report_hash"]) == 64
+    validate_plan(styled)
+
+    with pytest.raises(EditaPlotError) as bad_key:
         build_plan(
             XRD_SOURCE,
             template_id="xrd",
             claim="The supplied diffraction profiles differ.",
             evidence_role="comparison",
-            visual_style={"line_width_pt": 2.2},
+            visual_style={"unknown_knob": 1},
             semantic_confirmation=_semantic_confirmation(XRD_SOURCE, "xrd"),
             engine_home=RUNTIME,
         )
+    assert bad_key.value.code == "visual_style_invalid"
 
-    assert caught.value.code == "visual_style_template_unsupported"
-    assert "Exact visual_style fields are currently implemented for XPS only" in str(
-        caught.value
-    )
+    with pytest.raises(EditaPlotError) as bad_val:
+        build_plan(
+            XRD_SOURCE,
+            template_id="xrd",
+            claim="The supplied diffraction profiles differ.",
+            evidence_role="comparison",
+            visual_style={"line_width_pt": -1.0},
+            semantic_confirmation=_semantic_confirmation(XRD_SOURCE, "xrd"),
+            engine_home=RUNTIME,
+        )
+    assert bad_val.value.code == "visual_style_invalid"

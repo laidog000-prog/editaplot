@@ -55,6 +55,10 @@ class RunOutput:
     origin_verify_report: Path
     readme_output: Path
 
+    @property
+    def result_svg(self) -> Path:
+        return self.output_dir / "result.svg"
+
 
 def _claim_unique_output_dir(path: Path) -> Path:
     """Atomically create one output directory without overwriting a peer job."""

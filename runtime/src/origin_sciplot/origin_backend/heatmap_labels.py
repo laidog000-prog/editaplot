@@ -13,6 +13,7 @@ from origin_sciplot.heatmap_layout import (
 from origin_sciplot.scientific_visual import AdaptiveOriginStyle
 
 from .safe_errors import OriginDrawError
+from .verify_utils import labtalk_font_expr
 
 _Y_LABEL_PROPERTIES = ("y.showLabels", "y.showlabel", "y.label.show")
 
@@ -41,7 +42,7 @@ def verify_heatmap_row_labels(
         raise OriginDrawError("Origin Heatmap restored automatic Y labels beside the page labels.")
     page_width = float(op.lt_float("page.width"))
     page_height = float(op.lt_float("page.height"))
-    font_code = float(op.lt_float(f"font({style.font_family})"))
+    font_code = float(op.lt_float(labtalk_font_expr(style.font_family)))
     if not all(math.isfinite(value) and value > 0 for value in (page_width, page_height, font_code)):
         raise OriginDrawError("Origin Heatmap page dimensions or font readback are invalid.")
     labels = []

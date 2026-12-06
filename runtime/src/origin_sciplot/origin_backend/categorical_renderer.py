@@ -59,8 +59,12 @@ from .verify_utils import (
     NativePlotReference,
     _read_plot_option,
     apply_column_style,
+    apply_transparent_background,
+    labtalk_font_expr,
+    origin_font_code,
     read_layer_geometry_percent,
     require_nonempty,
+    verify_background_state,
     verify_column_border_widths,
     verify_column_colors,
     verify_page_and_layer,
@@ -269,7 +273,8 @@ def _style_special_legend(
     if legend is None:
         return None
     _style_label(legend, style.legend_size_pt, bold=False)
-    layer.obj.LT_execute(f"legend.font=font({style.font_family});legend.color=color(black);legend.bold=0;")
+    font_expr = labtalk_font_expr(style.font_family)
+    layer.obj.LT_execute(f"legend.font={font_expr};legend.color=color(black);legend.bold=0;")
     legend.set_int("font", _origin_font_code(op, style.font_family))
     _set_borderless_legend(legend)
     return legend
@@ -282,10 +287,11 @@ def _special_plot_readback(
     style: AdaptiveOriginStyle,
 ) -> dict[str, float]:
     plot_range = plot.lt_range()
+    expected_font = _origin_font_code(op, style.font_family)
     plot.set_cmd(
         f"-qs {style.tick_label_size_pt:g}",
         "-qb 1",
-        f"-qf $(font({style.font_family}))",
+        f"-qf {expected_font}",
     )
     if not layer.obj.LT_execute(
         "{"
@@ -299,7 +305,6 @@ def _special_plot_readback(
     size = float(op.lt_float("__categorical_qs"))
     bold = float(op.lt_float("__categorical_qb"))
     font = float(op.lt_float("__categorical_qf"))
-    expected_font = _origin_font_code(op, style.font_family)
     if (
         abs(size - style.tick_label_size_pt) > 0.05
         or int(round(bold)) != 1
@@ -456,13 +461,14 @@ def _style_bar_data_labels(
 ) -> dict[str, dict[str, float]]:
     """Apply and verify the physical font contract for editable bar labels."""
     label_size = float(round(style.tick_label_size_pt * 0.88))
-    expected_font = float(op.lt_float(f"font({style.font_family})"))
+    expected_font_int = origin_font_code(op, style.font_family)
+    expected_font = float(expected_font_int)
     state: dict[str, dict[str, float]] = {}
     for index, (label, plot) in enumerate(plots.items(), start=1):
         plot.set_cmd(
             f"-qs {label_size:g}",
             "-qb 0",
-            f"-qf $(font({style.font_family}))",
+            f"-qf {expected_font_int}",
         )
         if not layer.obj.LT_execute(
             f"range __bar_label{index}={plot.lt_range()};"
@@ -1036,11 +1042,12 @@ def _build_radar_graph(
     layer.set_float("y.tickthickness", style.frame_line_width_pt)
     graph.activate()
     radial_label_offset = 70.0
+    font_expr = labtalk_font_expr(style.font_family)
     if not layer.obj.LT_execute(
-        f"layer.x.label.font=font({style.font_family});"
-        f"layer.y.label.font=font({style.font_family});"
+        f"layer.x.label.font={font_expr};"
+        f"layer.y.label.font={font_expr};"
         f"layer.y.label.offsetH={radial_label_offset:g};"
-        f"doc -e G {{%B.font=font({style.font_family});}};"
+        f"doc -e G {{%B.font={font_expr};}};"
         "doc -uw;"
     ):
         raise OriginDrawError("Origin could not style the Radar axes.")
@@ -1075,7 +1082,7 @@ def _build_radar_graph(
         "radial_label_size_pt": float(layer.get_float("y.label.pt")),
         "category_label_font_code": float(layer.get_float("x.label.font")),
         "radial_label_font_code": float(layer.get_float("y.label.font")),
-        "font_code_expected": float(op.lt_float(f"font({style.font_family})")),
+        "font_code_expected": float(origin_font_code(op, style.font_family)),
         "radial_label_offset_percent": float(layer.get_float("y.label.offsetH")),
     }
     for key, value in (("radial_from", axis.y_from), ("radial_to", axis.y_to),
@@ -1084,7 +1091,7 @@ def _build_radar_graph(
             raise OriginDrawError("Origin Radar radius differs from its frozen axis plan.")
     if abs(axis_state["category_label_size_pt"] - style.tick_label_size_pt) > 0.05:
         raise OriginDrawError("Origin Radar category labels failed the adaptive font contract.")
-    arial_font_code = float(op.lt_float(f"font({style.font_family})"))
+    arial_font_code = float(origin_font_code(op, style.font_family))
     if (
         int(round(axis_state["category_label_font_code"])) != int(round(arial_font_code))
         or int(round(axis_state["radial_label_font_code"])) != int(round(arial_font_code))
@@ -1331,10 +1338,11 @@ def _build_heatmap_graph(
     if layout.show_cell_labels:
         cell_size = layout.cell_label_size_pt
         plot_range = plot.lt_range()
+        cell_font_code = _origin_font_code(op, style.font_family)
         plot.set_cmd(
             f"-qs {cell_size:g}",
             "-qb 0",
-            f"-qf $(font({style.font_family}))",
+            f"-qf {cell_font_code}",
         )
         if not layer.obj.LT_execute(
             "{"
@@ -1369,13 +1377,14 @@ def _build_heatmap_graph(
         style.layer_left_percent,
         style.layer_width_percent,
     )
+    font_expr = labtalk_font_expr(style.font_family)
     if not layer.obj.LT_execute(
         "spectrum1.title=0;"
         "spectrum1.show=1;spectrum1.attach=0;"
         "spectrum1.labels.autodisp=0;"
         f"spectrum1.labels.fsize={color_scale_size:g};"
         "spectrum1.labels.bold=0;"
-        f"spectrum1.labels.font=font({style.font_family});"
+        f"spectrum1.labels.font={font_expr};"
         f"spectrum1.left=page.width*{colorbar_geometry.left_fraction:g};"
         "spectrum1.top=page.height*0.08;"
         f"spectrum1.width=page.width*{colorbar_geometry.object_width_fraction:g};"
@@ -1427,11 +1436,13 @@ def _build_heatmap_graph(
             f"{page_width_units * 1.005:.3f}."
         )
     graph.activate()
-    if not op.lt_exec(f"doc -e G {{%B.font=font({style.font_family});}};doc -uw;"):
+    if not op.lt_exec(f"doc -e G {{%B.font={font_expr};}};doc -uw;"):
         raise OriginDrawError("Origin could not apply the Heatmap page font contract.")
     row_label_state = None
     if preparation.template_id == "heatmap":
-        row_label_state = add_heatmap_row_labels(op, graph, layer, layout=layout, style=style, geometry=geometry)
+        row_label_state = add_heatmap_row_labels(
+            op, graph, layer, layout=layout, style=style, geometry=geometry
+        )
     return graph, {
         **geometry,
         "origin_axis_state": {
@@ -1478,6 +1489,16 @@ def _build_origin_graph(
     else:
         raise OriginDrawError(f"Unsupported categorical plot kind: {kind}")
     renderer_helpers = tuple(state.pop("origin_helper_columns", ()))
+    style = _figure_style(preparation)
+    transparent = bool(getattr(style, "transparent_background", False))
+    layers = [graph[idx] for idx in range(len(graph))] if hasattr(graph, "__len__") else [graph[0]]
+    if transparent:
+        apply_transparent_background(graph, layers)
+        op.lt_exec("doc -uw;")
+    try:
+        background_state = verify_background_state(graph, layers, transparent=transparent)
+    except RuntimeError as exc:
+        raise OriginDrawError(str(exc)) from exc
     report = {
         **state,
         "template_id": preparation.template_id,
@@ -1486,6 +1507,7 @@ def _build_origin_graph(
         "source_sha256": preparation.source_sha256,
         "source_columns": list(preparation.source_columns),
         "origin_helper_columns": [*helpers, *renderer_helpers],
+        "origin_background_state": background_state,
         "source_data_modified": False,
     }
     return graph, report
@@ -1501,6 +1523,13 @@ def run_categorical_template(
     preparation: ScientificPreparation | None = None,
 ) -> dict[str, Any]:
     resolved = _resolve_preparation(manifest, frame, output, preparation)
+    style = _figure_style(resolved)
+    transparent = bool(getattr(style, "transparent_background", False))
+    output_svg = (
+        getattr(output, "result_svg", output.output_dir / "result.svg")
+        if bool(getattr(style, "export_svg", False))
+        else None
+    )
     with OriginSession(keep_open=keep_origin_open) as session:
         op = session.op
         if op is None or session.environment is None:
@@ -1517,10 +1546,11 @@ def run_categorical_template(
             output.result_png,
             output.result_pdf,
             output.result_tif,
+            transparent_background=transparent,
+            output_svg=output_svg,
         )
         if resolved.template_id == "heatmap":
             # Export/save can refresh axis-owned objects: verify the actual final state again.
-            style = _figure_style(resolved)
             geometry = verify_page_and_layer(graph, graph[0], origin=op, style=style)
             verify_report["origin_text_state"]["row_labels_after_export"] = verify_heatmap_row_labels(
                 op, graph[0], layout=resolved.plot_spec.heatmap_layout, style=style, geometry=geometry,
@@ -1535,13 +1565,16 @@ def run_categorical_template(
             },
         )
         logger.write("Categorical Origin graph verified and exported")
-    return {
+    payload: dict[str, Any] = {
         "opju": str(output.result_opju),
         "png": str(output.result_png),
         "pdf": str(output.result_pdf),
         "tif": str(output.result_tif),
         "verify": verify_report,
     }
+    if output_svg is not None and exports.get("svg"):
+        payload["svg"] = str(output_svg)
+    return payload
 
 
 __all__ = ["run_categorical_template"]
