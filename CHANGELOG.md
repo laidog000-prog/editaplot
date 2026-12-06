@@ -1,8 +1,8 @@
 # Changelog
 
-## 2026-12-06 (Fork) — scientific style, line+symbol trend, font, transparency, and dual-axis upgrade
+## 2026-12-06 (`editaplot-flex` Fork) — scientific style, line+symbol trend, font, transparency, and dual-axis upgrade
 
-Fork upgrades on `laidog000-prog/editaplot` (built on upstream `hang-jin/editaplot`), verified with full automated CI checks (`2,044` unit tests) and live Origin 2026b SR2 runs:
+Fork upgrades on `laidog000-prog/editaplot-flex` (built on upstream `hang-jin/editaplot`), verified with full automated CI checks (`2,044` unit tests) and live Origin 2026b SR2 runs:
 
 - **Trend `line_symbol` mode and per-series styling**: Added `plot_mode="line_symbol"` on `trend` alongside documented LabTalk line styles (`-d`), symbol kinds (`-k`), and symbol fill modes (`-kf`), while keeping default template `plan_digest` hashes unchanged.
 - **Unlocked `trend` palettes and multi-stop foreground interpolation**: Allowed all 10 registered scientific palettes on `trend` (relaxing the 5-color cap when redundant line/symbol encodings are active), fixed `series_palette_colors` to interpolate across foreground stops without mixing background colors, and added explicit `series_colors` overrides with readback verification.

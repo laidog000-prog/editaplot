@@ -1,32 +1,33 @@
 <div align="center">
   <img src="runtime/src/origin_sciplot/resources/app_icon.png" width="64" alt="EditaPlot 图标">
-  <h1>EditaPlot · 艾迪图</h1>
+  <h1>EditaPlot Flex · 艾迪图（灵活增强版）</h1>
   <p><strong>把表格交给 Codex，把可编辑的科研图带回 Origin</strong></p>
-  <p>理解数据 · 选择表达 · 定制样式 · 检查交付</p>
+  <p>基于 <a href="https://github.com/hang-jin/editaplot">hang-jin/editaplot</a> 的增强 Fork（<code>editaplot-flex</code>） · 保留原版 45 条路线与 Origin 实机校验，解除样式与绘图限制</p>
   <p>
     <img alt="Apache-2.0 开源" src="https://img.shields.io/badge/license-Apache--2.0-0f766e?style=flat-square">
     <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%2F11%20x64-315b7d?style=flat-square">
     <img alt="Python 3.11–3.12" src="https://img.shields.io/badge/Python-3.11%E2%80%933.12-315b7d?style=flat-square">
     <a href="https://github.com/hang-jin/editaplot"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/hang-jin/editaplot?style=social"></a>
   </p>
-  <p><a href="#开始使用">三步开始</a> · <a href="docs/gallery.md">看图选模板</a> · <a href="#三种常用提问直接复制">复制提示词</a> · <a href="docs/quickstart.zh-CN.md">完整教程</a> · <a href="README.en.md">English</a></p>
+  <p><a href="#相比原版改动了什么">改动说明</a> · <a href="#开始使用">三步开始</a> · <a href="docs/gallery.md">看图选模板</a> · <a href="#三种常用提问直接复制">复制提示词</a> · <a href="docs/quickstart.zh-CN.md">完整教程</a> · <a href="README.en.md">English</a></p>
 </div>
 
-我做 EditaPlot，是想少花一些时间反复调图，多留一些时间讨论数据本身。你把表格和想表达的问题告诉 Codex，它会先说明每列的用途，等你确认后，再调用本机 Origin 绘图和检查结果。
-
-它是一个 **Codex Skill，不是独立绘图软件**。你仍然可以在 Origin 中继续编辑曲线、坐标轴和图例；配色、线宽与版式也可以在已支持的范围内按你的需求调整。
+本仓库基于上游开源项目 **[`hang-jin/editaplot`](https://github.com/hang-jin/editaplot)** 进行 Fork 与功能扩展（保留原 Apache-2.0 许可、原作者署名及全部 45 条已验证科研绘图路线），定位为 **Codex Skill（非独立绘图软件）**：你依然可以在本机 Origin 中继续编辑曲线、坐标轴与图例，但在样式自定义、多轴混排与透明/矢量导出上大幅放宽了原版限制。
 
 **使用前提：Windows 10/11 x64 实体电脑 + Codex + 本机 Origin/OriginPro。** 日常使用不需要提前打开 Origin；Mac、Linux、WSL 和虚拟机暂不支持。
 
-> **Fork 增强版说明（基于 [`hang-jin/editaplot`](https://github.com/hang-jin/editaplot)）**：本仓库为 `laidog000-prog/editaplot` 维护的增强 Fork（保留 Apache-2.0 协议与原作者署名），在原版全部 45 条公开路线基础上新增了 6 项通用科研绘图增强能力：
-> - **`trend` 点线与线型/点型控制**：支持 `plot_mode="line_symbol"`、线型（`solid`/`dash`/`dot`/`dash_dot` 等）、点型（`square`/`circle`/`triangle_*`/`diamond`/`hexagon`/`star`/`pentagon`）与符号填充控制。
-> - **调色板解锁与多停点插值**：`trend` 全面支持全部 10 套已注册科研色盘，多系列时按全部前景主色分段插值，并支持通过 `series_colors` 按列名/显示名指定 `#RRGGBB`。
-> - **含空格字体与 PDF 真嵌入**：全链路支持 `Times New Roman` 等含空格字体名并校验 PDF 字体嵌入。
-> - **通用 `--visual-style-json`、透明导出与 SVG**：支持画幅长宽比（`box_aspect`）、字号与刻度朝向、多列图例（含框内自适应留白）、RGBA 透明 PNG/TIF 背景（`transparent_background`）及可选 `result.svg` 导出（`export_svg`，同步支持 XPS）。
-> - **双 Y 轴分组柱+折线（`bar` `dual_axis_bar_line`）**：支持 `series_right` 右轴折线与 `--y2-title`，左柱右线同图层反读校验。
-> - **显示别名与列过滤**：新增 `--legend-labels-json`（支持安全白名单上下标、不改原 CSV）及 `--exclude-columns` / 局部 `--mapping-json`。
->
-> 以上能力已通过全量单测与本机 Origin 2026b SR2 实机联调；细节见 [CHANGELOG.md](CHANGELOG.md)。
+### 相比原版改动了什么
+
+在完全兼容原版科学数据不变性与 Origin 对象反读校验的前提下，**`editaplot-flex`** 新增并验证了以下 6 项核心增强（细节见 [CHANGELOG.md](CHANGELOG.md)）：
+
+1. **`trend` 解除点线与样式限制**：新增 `plot_mode="line_symbol"`，支持逐系列控制线型（`solid`/`dash`/`dot`/`dash_dot` 等）、点型（`square`/`circle`/`triangle_*`/`diamond`/`hexagon`/`star`/`pentagon`）与符号填充（`-kf`）。
+2. **解锁 `trend` 全部色盘与精确配色**：放开全部 10 套已注册科研色盘，多系列时按全前景停点分段插值（不再混入浅背景色），并支持通过 `series_colors` 按列名或显示名指定 `#RRGGBB`。
+3. **完整支持含空格字体**：支持 `Times New Roman` 等含空格字体名在 LabTalk、`font_family` 校验、预览图及 PDF 真字体嵌入中的全链路使用。
+4. **通用 `--visual-style-json`、透明背景与 SVG 导出**：将该样式协议从 XPS 推广至所有通用科研模板，支持 `box_aspect`、字号/线宽、4-bit 刻度朝向（`in`/`out`/`both`/`none`）、上/右刻度隐藏、多列与框内自适应图例、RGBA 真透明 PNG/TIF（`transparent_background`）及可选 `result.svg`（`export_svg`，同步支持 XPS）。
+5. **双 Y 轴分组柱 + 折线混排（`bar` `dual_axis_bar_line`）**：支持 `series_right` 右轴折线、`--y2-title`、双轴预览对齐与左右轴反读校验。
+6. **显示别名与部分列过滤**：新增 `--legend-labels-json`（安全白名单上下标、绝不改写源 CSV）及 `--exclude-columns` / 局部 `--mapping-json` 排除无关校验列。
+
+> 原作者说明：原项目由 [`hang-jin`](https://github.com/hang-jin) 发起，“是想少花一些时间反复调图，多留一些时间讨论数据本身。你把表格和想表达的问题告诉 Codex，它会先说明每列的用途，等你确认后，再调用本机 Origin 绘图和检查结果。” 配色、线宽与版式在扩展后的支持范围内均可按需求定制。
 
 ## 先看看能画什么
 
@@ -68,22 +69,22 @@
 不会 GitHub 也没关系，把下面这段话复制给 Codex：
 
 ~~~text
-请帮我安装最新 main 版 EditaPlot：
-仓库：https://github.com/laidog000-prog/editaplot
+请帮我安装最新 main 版 EditaPlot Flex：
+仓库：https://github.com/laidog000-prog/editaplot-flex
 请下载并保留完整仓库（包括 runtime），运行根目录 editaplot.cmd setup 和 doctor。
 优先复用已有的 64 位 Python 3.11/3.12；需要安装 Python 时先问我。
 不要安装或修改 Origin，不要修改注册表、DCOM，也不要申请管理员权限或控制鼠标。
 完成后用中文告诉我环境是否就绪，再让我提供数据。
 ~~~
 
-也可以[下载完整 ZIP](https://github.com/laidog000-prog/editaplot/archive/refs/heads/main.zip)，完整解压后让 Codex 在该文件夹里安装。**不要只复制 <code>skill/editaplot</code> 子目录**，它需要仓库中的绘图引擎。
+也可以[下载完整 ZIP](https://github.com/laidog000-prog/editaplot-flex/archive/refs/heads/main.zip)，完整解压后让 Codex 在该文件夹里安装。**不要只复制 <code>skill/editaplot</code> 子目录**，它需要仓库中的绘图引擎。
 
 <details>
 <summary>我会用 Git，直接给我安装命令</summary>
 
 ~~~powershell
-git clone https://github.com/laidog000-prog/editaplot.git
-Set-Location editaplot
+git clone https://github.com/laidog000-prog/editaplot-flex.git
+Set-Location editaplot-flex
 .\editaplot.cmd setup
 .\editaplot.cmd doctor
 ~~~
